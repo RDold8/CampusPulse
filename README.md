@@ -6,7 +6,9 @@
 
 **基于同学忘记缴费有感而发，我开始开发 CampusPulse，希望帮助大学生更好地查找学校官网的信息。**
 
-**当前版本：0.2.0 Windows 桌面版。** 这次我把首页与导航整理得更清爽，让看通知、找资源、新建提醒直接可达。提醒可以独立创建，只填写标题和时间；原有通知待办、提示音、日历、ICS 和 AI 补充仍然保留，并改进通用正文解析。见 [0.2.0 更新说明](docs/release-0.2.0.md)与[分层验收](docs/release-0.2.0-validation.md)。
+**源码预览 · 2026-12-20**　新版桌面端提供今日待办、可折叠侧栏和 Ctrl+K 本地搜索。新增四所高校的公开通知入口。[手机端网页预览](mobile/README.md)支持离线阅读、收藏和日历提醒。下方 0.2.0 安装包仍为上一版。
+
+**已发布版本 0.2.0 Windows 桌面版。** 这次我把首页与导航整理得更清爽，让看通知、找资源、新建提醒直接可达。提醒可以独立创建，只填写标题和时间；原有通知待办、提示音、日历、ICS 和 AI 补充仍然保留，并改进通用正文解析。见 [0.2.0 更新说明](docs/release-0.2.0.md)与[分层验收](docs/release-0.2.0-validation.md)。
 
 **下载 0.2.0（2026-10-14）：** [安装包](https://github.com/RDold8/CampusPulse/releases/download/v0.2.0/CampusPulse-0.2.0-windows-x64-setup.exe) · [便携版](https://github.com/RDold8/CampusPulse/releases/download/v0.2.0/CampusPulse-0.2.0-windows-x64-portable.zip) · [发布页面](https://github.com/RDold8/CampusPulse/releases/tag/v0.2.0) · [安装说明](docs/windows-release.md)。支持 Windows 10 1809+ / Windows 11 x64，按当前用户安装，无需 Python 或 Qt SDK。原 0.1.2-r1 等版本保留为历史下载。
 
@@ -56,11 +58,15 @@
 
 社区可以先提供经过核验的学校官网和部门入口，再逐步完善栏目配置与测试样本。遇到现有解析方式无法处理的网站，再扩展共享适配器。学校配置只描述数据，不执行任意脚本。
 
-软件随附的社区学校配置只保留东北电力大学，覆盖部分公开来源：
+当前源码随附五所高校的配置，覆盖以下公开栏目。
 
 | 学校 | 当前情况 |
 | --- | --- |
 | [东北电力大学](configs/schools/neepu.example.json) | 首个参考学校，已接入部分通知栏目，并作为学校资源的实网示例；就业网动态来源仍待适配。 |
+| [吉林大学](configs/schools/jlu.json) | 本科生院考试安排 |
+| [上海交通大学](configs/schools/sjtu.json) | 教务处通知 |
+| [南京邮电大学](configs/schools/njupt.json) | 教务处通知公告 |
+| [东北大学](configs/schools/neu.json) | 学生指导服务中心通知 |
 
 面向全国高校是项目的设计目标，后续由社区逐步扩展。0.1.1 开始支持目录外学校的自动发现，首轮只接受 `.edu.cn` 根域或 `www` 官网首页，自动身份始终标为待核验草案。没有找到可用栏目时，会保留失败信息和原来的学校；遇到特殊域名、登录或动态网站，仍需要社区配置与共享适配器。目前不能保证找全某所学校的信息。
 
@@ -79,7 +85,7 @@ AI 负责补充寻找规则爬虫可能遗漏的官网栏目。内置综合、�
 - 各校公开来源只有部分覆盖，登录限制、动态页面和网页改版仍可能影响采集。公开浏览器验证需要已安装的 WebView2 Runtime；人工验证码仍可能阻断自动接入。
 - 需要账号的来源可以打开官方登录入口，但软件不复用浏览器登录状态，登录后不会自动开始采集。资源链接能打开，也不代表账号一定具备使用权限。
 - 本地提醒需要程序保持运行，Windows托盘可用时关闭主窗口可继续后台提醒。彻底退出、关机和睡眠期间不检查，重新运行只补发最近5分钟内尚未投递的有效提醒。应用内到点弹窗和系统通知是两个通道；手机ICS导入及系统横幅送达仍需目标环境验收，导出的ICS不会持续同步修改。
-- 移动 App、账号系统和跨设备同步尚未实现。
+- 已提供移动网页预览，原生移动应用、账号系统和跨设备同步仍在规划中。
 
 接下来，我会继续完善学校来源与资源覆盖、采集可靠性和社区配置流程，完成 AI、手机导入与提醒的实际验证，再推进移动端和双端同步。
 
@@ -105,7 +111,9 @@ AI 负责补充寻找规则爬虫可能遗漏的官网栏目。内置综合、�
 
 **Inspired by a fellow student missing a payment, I started developing CampusPulse to help university students find information on their university's official websites more easily.**
 
-**Current version: 0.2.0 Windows desktop release.** I have simplified the overview and navigation so notices, resources, and a new reminder are immediately accessible. Reminders can now be created independently with a title and time. Notice-based tasks, sounds, the calendar, ICS, and optional AI remain available, with improvements to shared HTML parsing. See the [0.2.0 notes](docs/release-0.2.0.md) and [validation report](docs/release-0.2.0-validation.md).
+**Source preview · 2026-12-20**　The redesigned desktop includes a daily agenda, collapsible navigation and Ctrl+K local search. Four additional university feeds and a [mobile web preview](mobile/README.md) are available in source. The downloads below still contain 0.2.0.
+
+**Published Windows desktop release 0.2.0.** I have simplified the overview and navigation so notices, resources, and a new reminder are immediately accessible. Reminders can now be created independently with a title and time. Notice-based tasks, sounds, the calendar, ICS, and optional AI remain available, with improvements to shared HTML parsing. See the [0.2.0 notes](docs/release-0.2.0.md) and [validation report](docs/release-0.2.0-validation.md).
 
 **Download 0.2.0 (October 14, 2026):** [Installer](https://github.com/RDold8/CampusPulse/releases/download/v0.2.0/CampusPulse-0.2.0-windows-x64-setup.exe) · [Portable ZIP](https://github.com/RDold8/CampusPulse/releases/download/v0.2.0/CampusPulse-0.2.0-windows-x64-portable.zip) · [Release page](https://github.com/RDold8/CampusPulse/releases/tag/v0.2.0) · [Installation guide](docs/windows-release.md). Windows 10 1809+ / Windows 11 x64; per-user installation, with no Python or Qt SDK required. Earlier releases, including 0.1.2-r1, remain available.
 
@@ -155,11 +163,15 @@ University websites differ, and information is spread across academic affairs of
 
 The community can start by providing verified homepage and department links, then improve source configurations and test fixtures. Websites that existing parsers cannot handle require an extension to a shared adapter. University configurations describe data and do not execute arbitrary scripts.
 
-The application bundles one community university package, Northeast Electric Power University, with partial public-source coverage:
+The source tree includes five university packages with partial public coverage.
 
 | University | Current status |
 | --- | --- |
 | [Northeast Electric Power University](configs/schools/neepu.example.json) | The first reference university, with some notice sources connected and live resource-discovery checks; its dynamic employment source still needs adaptation. |
+| [Jilin University](configs/schools/jlu.json) | Exam schedules |
+| [Shanghai Jiao Tong University](configs/schools/sjtu.json) | Academic affairs |
+| [Nanjing University of Posts and Telecommunications](configs/schools/njupt.json) | Academic notices |
+| [Northeastern University](configs/schools/neu.json) | Student services |
 
 Supporting universities across China is the design goal, with coverage extended gradually by the community. Version 0.1.1 starts automatic discovery outside the registry, initially limited to `.edu.cn` root or `www` homepages. Automatically identified universities remain unreviewed drafts. If no usable section is found, the application preserves the current university and reports the failure. Unusual domains, authentication, and dynamic sites still need community packages or shared adapters. Complete coverage is not guaranteed.
 
@@ -180,7 +192,7 @@ Current limitations:
 - University source coverage is partial. Login restrictions, dynamic pages, and website changes can affect collection. Public browser verification requires the separately installed WebView2 Runtime; manual CAPTCHAs can still prevent automatic onboarding.
 - The application can open official login pages, but it does not reuse browser sessions or begin crawling after login. A working resource link does not establish account eligibility.
 - Local reminders require the application to keep running. Where the Windows tray is available, closing the main window keeps reminders running in the background. No checks run after explicit exit, shutdown or during sleep; reopening catches up only valid, undelivered reminders from the last five minutes. Persistent in-app popups and system notifications are separate channels. Phone ICS import and system-banner delivery still need target-environment verification; exported ICS files do not continuously synchronize changes.
-- The mobile app, account system, and cross-device synchronization are not implemented.
+- A mobile web preview is available. Native mobile apps, accounts and cross-device sync are planned.
 
 Next, I want to improve university source and resource coverage, collection reliability, and community configuration workflows. I will also verify AI calls, phone calendar imports, and reminder delivery before continuing with the mobile app and synchronization.
 

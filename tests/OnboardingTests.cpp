@@ -69,10 +69,275 @@ QJsonObject objectFile(const QString &path) {
         throw std::runtime_error("Missing synthetic onboarding result");
     return QJsonDocument::fromJson(file.readAll()).object();
 }
+void saveObject(const QString &path, const QJsonObject &object) {
+    QFile file(path);
+    if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate))
+        throw std::runtime_error("Cannot write test report");
+    const auto bytes = QJsonDocument(object).toJson();
+    if (file.write(bytes) != bytes.size()) throw std::runtime_error("Short write");
+}
+QByteArray resumeFixture(const QString &name) {
+    QFile file(QString(ONBOARDING_RESUME_FIXTURES) + "/" + name + ".html");
+    if (!file.open(QIODevice::ReadOnly)) throw std::runtime_error("Missing resume fixture");
+    return file.readAll();
+}
 } // namespace
 class OnboardingTests final : public QObject {
     Q_OBJECT
   private slots:
+    void resumedSourcesMergeAndNoNewSourceKeepsConfigurationBytes() {
+        QTemporaryDir folder;
+        const auto seed = unknownSeed(folder.path());
+        SchoolOnboarding first(seed, folder.path(), nullptr, 0);
+        QVERIFY(QDir().mkpath(first.directory_ + "/samples"));
+        const QUrl oldList("https://jwc.example.edu.cn/");
+        const QUrl newList("https://support.example.edu.cn/notices");
+        first.consume({oldList, "教务处", 1, true}, departmentList(), {});
+        first.consume(first.takeNext(), validBody(), {});
+        first.enqueue(newList, "学生资助", 1, true);
+        first.finish();
+        const auto path = first.directory_ + "/report.json";
+        const auto config = first.directory_ + "/school.json";
+        const auto oldSource = objectFile(config).value("sources").toArray().first();
+        SchoolOnboarding resumed(config, folder.path(), SchoolOnboarding::Resume{path}, nullptr, 0);
+        auto page = resumed.takeNext(); QCOMPARE(page.url, newList);
+        resumed.consume(page, departmentList(), {});
+        resumed.consume(resumed.takeNext(), validBody(), {});
+        resumed.enqueue(oldList, "教务处", 1, true);
+        resumed.finish();
+        const auto sources = objectFile(config).value("sources").toArray();
+        QCOMPARE(sources.size(), 2);
+        QCOMPARE(sources.first(), oldSource);
+        QFile before(config); QVERIFY(before.open(QIODevice::ReadOnly));
+        const auto configBytes = before.readAll(); before.close();
+        SchoolOnboarding noNew(config, folder.path(), SchoolOnboarding::Resume{path}, nullptr, 0);
+        noNew.consume(noNew.takeNext(), departmentList(), {});
+        noNew.consume(noNew.takeNext(), validBody(), {});
+        QCOMPARE(noNew.ready_, 0);
+        noNew.finish();
+        QVERIFY(before.open(QIODevice::ReadOnly)); QCOMPARE(before.readAll(), configBytes);
+        const auto summary = OnboardingReport::read(path, "cn-auto-test",
+            QUrl("https://www.example.edu.cn/"), SchoolOnboarding::AlgorithmVersion);
+        QVERIFY(summary.canResume()); QCOMPARE(summary.readySources, 2);
+        QVERIFY(summary.discoveryComplete);
+        QCOMPARE(summary.requestLimit, 24);
+    }
+    void legacyDetailReportKeepsSummaryAndExplainsRediscovery() {
+        QTemporaryDir folder;
+        const auto path = folder.path() + "/report.json";
+        saveObject(path, {{"school_id", "cn-auto-test"}, {"ready_sources", 2},
+            {"pending_frontier_truncated", true}, {"fetched_pages", 24},
+            {"pending_frontier", QJsonArray{QJsonObject{{"kind", "detail_validation"},
+                {"url", "https://jwc.example.edu.cn/info/1/1.htm"}, {"source_key", "old"}}}}});
+        const auto report = OnboardingReport::read(path, "cn-auto-test",
+            QUrl("https://www.example.edu.cn/"), SchoolOnboarding::AlgorithmVersion);
+        QCOMPARE(report.state, OnboardingReport::State::Legacy);
+        QCOMPARE(report.reason, QString("legacy_report_requires_list_rediscovery"));
+        QCOMPARE(report.readySources, 2); QCOMPARE(report.pendingDetails, 1);
+        QVERIFY(report.frontierTruncated); QVERIFY(!report.canResume());
+    }
+    void institutionNavigationResumesInExplicitBoundedBatches() {
+        QTemporaryDir folder;
+        const auto seed = unknownSeed(folder.path());
+        auto config = objectFile(seed);
+        auto discovery = config.value("auto_discovery").toObject();
+        discovery["max_pages"] = 2;
+        config["auto_discovery"] = discovery;
+        saveObject(seed, config);
+        const auto drive = [&](SchoolOnboarding &scan) {
+            QVERIFY(QDir().mkpath(scan.directory_ + "/samples"));
+            while (!scan.queue_.empty() && scan.fetched_ < scan.school_.discoveryLimit) {
+                const auto page = scan.takeNext();
+                ++scan.fetched_;
+                QByteArray bytes;
+                if (page.detail) bytes = validBody();
+                else if (page.url.host() == "www.example.edu.cn" && page.url.path() == "/")
+                    bytes = "<a href='/institution'>机构设置</a>";
+                else if (page.url.path() == "/institution") bytes = resumeFixture("institution");
+                else if (page.url.path() == "/") bytes = "<a href='/notices'>通知公告</a>";
+                else bytes = departmentList();
+                scan.consume(page, bytes, {});
+            }
+            scan.finish();
+            QVERIFY(scan.fetched_ <= 2);
+        };
+        SchoolOnboarding first(seed, folder.path(), nullptr, 0);
+        first.enqueue(QUrl("https://www.example.edu.cn/"), "官网", 0, false);
+        drive(first);
+        const auto report = first.directory_ + "/report.json";
+        QCOMPARE(objectFile(report).value("pending_frontier").toArray().first().toObject()
+                     .value("url").toString(), QString("https://jwc.example.edu.cn/"));
+        SchoolOnboarding second(seed, folder.path(), SchoolOnboarding::Resume{report}, nullptr, 0);
+        QCOMPARE(second.queue_.size(), size_t(1));
+        QCOMPARE(second.queue_.front().depth, 2);
+        drive(second);
+        QCOMPARE(objectFile(report).value("pending_frontier").toArray().first().toObject()
+                     .value("kind").toString(), QString("detail_validation"));
+        SchoolOnboarding third(seed, folder.path(), SchoolOnboarding::Resume{report}, nullptr, 0);
+        QVERIFY(!third.queue_.front().detail);
+        QCOMPARE(third.queue_.front().url.path(), QString("/notices"));
+        drive(third);
+        QCOMPARE(third.ready_, 1);
+        QCOMPARE(SchoolPackage::load(third.directory_ + "/school.json").sources.size(), size_t(1));
+        QCOMPARE(objectFile(report).value("resume_history").toArray().size(), 2);
+    }
+    void multiColumnBodyResumeReparsesParentAndIgnoresSerializedSourceKey() {
+        QTemporaryDir folder;
+        const auto seed = unknownSeed(folder.path());
+        SchoolOnboarding first(seed, folder.path(), nullptr, 0);
+        QVERIFY(QDir().mkpath(first.directory_ + "/samples"));
+        first.consume({QUrl("https://jwc.example.edu.cn/"), "本科生院", 1, true},
+                      resumeFixture("multi-column"), {});
+        first.fetched_ = first.school_.discoveryLimit;
+        first.finish();
+        const auto path = first.directory_ + "/report.json";
+        auto report = objectFile(path);
+        auto entries = report.value("pending_frontier").toArray();
+        auto entry = entries.first().toObject();
+        entry["source_key"] = "forged-source";
+        entries[0] = entry;
+        entries.append(entry); // duplicate must reparse the list only once
+        report["pending_frontier"] = entries;
+        saveObject(path, report);
+        SchoolOnboarding resumed(seed, folder.path(), SchoolOnboarding::Resume{path}, nullptr, 0);
+        QCOMPARE(resumed.queue_.size(), size_t(1));
+        QVERIFY(resumed.sources_.empty());
+        auto list = resumed.takeNext();
+        QVERIFY(!list.detail);
+        resumed.consume(list, resumeFixture("multi-column"), {});
+        QCOMPARE(resumed.ready_, 0);
+        QCOMPARE(resumed.counts_.begin().value(), 6);
+        auto body = resumed.takeNext();
+        QVERIFY(body.detail);
+        QVERIFY(body.sourceKey != "forged-source");
+        resumed.consume(body, validBody(), {});
+        QCOMPARE(resumed.ready_, 1);
+        resumed.finish();
+        const auto loaded = SchoolPackage::load(resumed.directory_ + "/school.json");
+        QCOMPARE(loaded.sources.size(), size_t(1));
+        QVERIFY(loaded.sources.front().id != "forged-source");
+    }
+    void invalidLegacyForeignAndMismatchedReportsCannotExecute() {
+        QTemporaryDir folder;
+        const auto seed = unknownSeed(folder.path());
+        SchoolOnboarding first(seed, folder.path(), nullptr, 0);
+        QVERIFY(QDir().mkpath(first.directory_ + "/samples"));
+        first.enqueue(QUrl("https://jwc.example.edu.cn/"), "教务处", 1, true);
+        first.finish();
+        const auto path = first.directory_ + "/report.json";
+        const auto original = objectFile(path);
+        const auto read = [&] { return OnboardingReport::read(path, "cn-auto-test",
+                        QUrl("https://www.example.edu.cn/"), SchoolOnboarding::AlgorithmVersion); };
+        QVERIFY(read().canResume());
+        for (const auto &kind : {QString("legacy"), QString("school"), QString("root"),
+             QString("version"), QString("algorithm"), QString("foreign"), QString("credentials"),
+             QString("empty_credentials"), QString("port"), QString("private"), QString("parent"),
+             QString("fractional"), QString("budget")}) {
+            auto report = original;
+            auto entries = report.value("pending_frontier").toArray();
+            auto entry = entries.first().toObject();
+            if (kind == "legacy") report.remove("report_version");
+            if (kind == "school") report["school_id"] = "cn-other";
+            if (kind == "root") report["official_root"] = "evil.example";
+            if (kind == "version") report["report_version"] = 99;
+            if (kind == "algorithm") report["onboarding_version"] = 0;
+            if (kind == "foreign") entry["url"] = "https://example.edu.cn.evil.test/";
+            if (kind == "credentials") entry["url"] = "https://secret@jwc.example.edu.cn/";
+            if (kind == "empty_credentials") entry["url"] = "https://@jwc.example.edu.cn/";
+            if (kind == "port") entry["url"] = "https://jwc.example.edu.cn:443/";
+            if (kind == "private") entry["url"] = "https://127.0.0.1/";
+            if (kind == "parent") { entry["kind"] = "detail_validation"; entry.remove("list_entry_url"); }
+            if (kind == "fractional") entry["depth"] = 1.5;
+            if (kind == "budget") report["request_limit"] = 49;
+            entries[0] = entry; report["pending_frontier"] = entries;
+            saveObject(path, report);
+            QVERIFY2(!read().canResume(), qPrintable(kind));
+            QVERIFY_THROWS_EXCEPTION(std::runtime_error, (SchoolOnboarding(seed, folder.path(),
+                        SchoolOnboarding::Resume{path}, nullptr, 0)));
+            QCOMPARE(objectFile(path), report); // refusal did not overwrite the report
+        }
+        QFile broken(path); QVERIFY(broken.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        broken.write("{broken"); broken.close();
+        QCOMPARE(read().state, OnboardingReport::State::Invalid);
+    }
+    void failedOrEmptyResumePreservesConfigCacheAndTruncation() {
+        QTemporaryDir folder;
+        const auto seed = unknownSeed(folder.path());
+        SchoolOnboarding first(seed, folder.path(), nullptr, 0);
+        QVERIFY(QDir().mkpath(first.directory_ + "/samples"));
+        const QUrl list("https://jwc.example.edu.cn/");
+        first.consume({list, "教务处", 1, true}, departmentList(), {});
+        first.consume(first.takeNext(), validBody(), {});
+        first.enqueue(QUrl("https://www.example.edu.cn/deep"), "通知", 4, true);
+        first.frontierTruncated_ = true;
+        first.finish();
+        const auto config = first.directory_ + "/school.json";
+        const auto reportPath = first.directory_ + "/report.json";
+        const auto original = objectFile(config);
+        const auto oldSamplePath = first.directory_ + "/samples/" + first.sourceKeyForUrl(list) + ".html";
+        QFile oldSample(oldSamplePath); QVERIFY(oldSample.open(QIODevice::ReadOnly));
+        const auto oldSampleBytes = oldSample.readAll(); oldSample.close();
+        QFile cache(first.directory_ + "/cache-sentinel");
+        QVERIFY(cache.open(QIODevice::WriteOnly)); cache.write("keep"); cache.close();
+        {
+            SchoolOnboarding empty(config, folder.path(), SchoolOnboarding::Resume{reportPath}, nullptr, 0);
+            QVERIFY(empty.queue_.empty());
+            empty.finish();
+            QCOMPARE(objectFile(config), original);
+            const auto report = objectFile(reportPath);
+            QVERIFY(report.value("pending_frontier_truncated").toBool());
+            QVERIFY(!report.value("discovery_complete").toBool());
+            QCOMPARE(report.value("pending_frontier").toArray().first().toObject().value("depth").toInt(), 4);
+        }
+        auto report = objectFile(reportPath);
+        auto entries = report.value("pending_frontier").toArray();
+        auto entry = entries.first().toObject();
+        entry["url"] = list.toString(); entry["depth"] = 1;
+        entries.append(entry); report["pending_frontier"] = entries; saveObject(reportPath, report);
+        SchoolOnboarding failed(config, folder.path(), SchoolOnboarding::Resume{reportPath}, nullptr, 0);
+        auto page = failed.takeNext();
+        failed.consume(page, "<title>统一身份认证</title><input type='password'>", {});
+        failed.finish();
+        QCOMPARE(objectFile(config), original);
+        QVERIFY(failed.sources_.first().toObject().value("enabled").toBool());
+        QVERIFY(objectFile(reportPath).value("pending_frontier_truncated").toBool());
+        QVERIFY(!objectFile(reportPath).value("failures").toArray().empty());
+        QVERIFY(oldSample.open(QIODevice::ReadOnly)); QCOMPARE(oldSample.readAll(), oldSampleBytes);
+        QVERIFY(cache.open(QIODevice::ReadOnly)); QCOMPARE(cache.readAll(), QByteArray("keep"));
+    }
+    void pendingBodyCarriesParentListContext() {
+        QTemporaryDir folder;
+        SchoolOnboarding scan(unknownSeed(folder.path()), folder.path(), nullptr, 0);
+        QVERIFY(QDir().mkpath(scan.directory_ + "/samples"));
+        const QUrl list("https://jwc.example.edu.cn/notices");
+        scan.consume({list, "通知公告", 2, true}, departmentList(), {});
+        QVERIFY(!scan.queue_.empty());
+        scan.fetched_ = scan.school_.discoveryLimit;
+        scan.finish();
+        const auto report = objectFile(scan.directory_ + "/report.json");
+        const auto item = report.value("pending_frontier").toArray().first().toObject();
+        QCOMPARE(item.value("kind").toString(), QString("detail_validation"));
+        QCOMPARE(item.value("list_entry_url").toString(), list.toString());
+    }
+    void generatedConfigurationCanBeReopenedForExplicitResume() {
+        QTemporaryDir folder;
+        SchoolOnboarding scan(unknownSeed(folder.path()), folder.path(), nullptr, 0);
+        QVERIFY(QDir().mkpath(scan.directory_ + "/samples"));
+        SchoolOnboarding::Page list{QUrl("https://jwc.example.edu.cn/"), "教务处", 1, true};
+        scan.consume(list, departmentList(), {});
+        auto body = scan.takeNext();
+        scan.consume(body, validBody(), {});
+        scan.enqueue(QUrl("https://jwc.example.edu.cn/notices"), "通知公告", 2, true);
+        scan.fetched_ = scan.school_.discoveryLimit;
+        scan.finish();
+        bool reopened = false;
+        try {
+            SchoolOnboarding resumed(scan.directory_ + "/school.json", folder.path(),
+                SchoolOnboarding::Resume{scan.directory_ + "/report.json"}, nullptr, 0);
+            reopened = true;
+        } catch (const std::exception &e) { qWarning() << e.what(); }
+        QVERIFY2(reopened, "Generated school.json cannot reconstruct a bounded continuation");
+    }
     void supplementalPendingSourceUpgradesOriginalIdentity() {
         QTemporaryDir folder;
         SchoolOnboarding scan(unknownSeed(folder.path()), folder.path(), nullptr, 0);

@@ -30,13 +30,21 @@ class OverviewPage final : public QWidget {
     void changeEvent(QEvent *event) override;
   private:
     void updateLayout();
-    QSplitter *splitter_;
-    QBoxLayout *actions_;
+    void filterTasks();
+    int filter_ = 0;
+    QSplitter *splitter_ = nullptr;
+    QBoxLayout *actions_ = nullptr;
+    QBoxLayout *metricsLayout_ = nullptr;
     NoticeService &notices_;
     SourceService &sources_;
     TaskService &tasks_;
-    QString timeZone_;
-    QLabel *date_, *summary_, *health_, *error_;
-    QListWidget *taskList_, *noticeList_;
+    QString timeZone_, schoolName_;
+    bool draftSchool_ = false;
+    QLabel *date_ = nullptr, *summary_ = nullptr, *health_ = nullptr, *error_ = nullptr;
+    QWidget *todayCard_ = nullptr, *pendingCard_ = nullptr, *noticeCard_ = nullptr;
+    QLabel *todayValue_ = nullptr, *todayHint_ = nullptr;
+    QLabel *pendingValue_ = nullptr, *pendingHint_ = nullptr;
+    QLabel *noticeValue_ = nullptr, *noticeHint_ = nullptr;
+    QListWidget *taskList_ = nullptr, *noticeList_ = nullptr;
 };
 } // namespace campus

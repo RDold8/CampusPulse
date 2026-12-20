@@ -46,7 +46,8 @@ if(MSVC)
 endif()
 add_library(campus_domain INTERFACE)
 target_include_directories(campus_domain INTERFACE src)
-add_library(campus_application src/application/NoticeService.cpp src/application/SourceService.cpp
+add_library(campus_application src/application/SearchText.cpp src/application/LocalSearchService.cpp
+    src/application/NoticeService.cpp src/application/SourceService.cpp
     src/application/NoticeClassifier.cpp src/application/NoticeMatcher.cpp
     src/application/SubscriptionService.cpp src/application/TaskService.cpp src/application/CalendarService.cpp src/application/ReminderService.cpp src/application/ResourceService.cpp)
 target_link_libraries(campus_application PUBLIC campus_domain)
@@ -56,6 +57,7 @@ add_library(campus_storage src/storage/SqliteRepository.cpp src/storage/Database
     src/storage/SqliteTaskRepository.cpp src/storage/SqliteReminderRepository.cpp src/storage/SqliteResourceRepository.cpp)
 target_link_libraries(campus_storage PUBLIC campus_application Qt6::Sql)
 add_library(campus_adapters src/adapters/SchoolPackage.cpp src/adapters/HtmlAdapter.cpp
+    src/adapters/OnboardingReport.cpp
     src/adapters/RefreshCoordinator.cpp src/adapters/UniversityRegistry.cpp src/adapters/SchoolOnboarding.cpp src/adapters/DeepSeekSearch.cpp src/adapters/IcsExporter.cpp src/adapters/ArtifactWriter.cpp src/adapters/ReminderScheduler.cpp src/adapters/ResourceDiscovery.cpp src/adapters/ResourceClassifier.cpp)
 target_sources(campus_adapters PRIVATE src/adapters/PublicUniversityNetwork.cpp
     src/adapters/UnknownUniversityDiscovery.cpp src/adapters/AiProviderConfig.cpp src/adapters/AiProviderProbe.cpp
@@ -80,6 +82,7 @@ target_compile_definitions(campus_adapters PRIVATE LIBICAL_ICAL_STATIC_DEFINE)
 add_library(campus_presentation src/desktop/NoticeListModel.cpp src/desktop/NoticeFilter.cpp)
 target_link_libraries(campus_presentation PUBLIC campus_application Qt6::Gui)
 add_library(campus_desktop src/desktop/MainWindow.cpp
+    src/desktop/NavigationSidebar.cpp src/desktop/GlobalTopBar.cpp src/desktop/LocalSearchDialog.cpp
     src/desktop/OverviewPage.cpp
     src/desktop/NoticePage.cpp src/desktop/SourcePage.cpp src/desktop/UniversityPage.cpp
     src/desktop/SubscriptionEditorDialog.cpp src/desktop/SubscriptionPage.cpp
@@ -102,6 +105,9 @@ add_custom_command(TARGET CampusPulse POST_BUILD
         $<TARGET_FILE_DIR:CampusPulse>/configs/schools/cust.auto.json
     COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_SOURCE_DIR}/configs $<TARGET_FILE_DIR:CampusPulse>/configs)
 enable_testing()
+add_executable(campus_local_search_tests tests/LocalSearchTests.cpp)
+target_link_libraries(campus_local_search_tests PRIVATE campus_application Qt6::Test)
+add_test(NAME local_search_contracts COMMAND campus_local_search_tests -o -,txt)
 add_executable(campus_unknown_university_tests tests/UnknownUniversityTests.cpp)
 target_link_libraries(campus_unknown_university_tests PRIVATE campus_adapters Qt6::Test)
 add_test(NAME unknown_university_contracts COMMAND campus_unknown_university_tests -o -,txt)
@@ -190,6 +196,7 @@ target_compile_definitions(campus_task_card_tests PRIVATE CONFIG_FILE="${CMAKE_S
 add_test(NAME task_card_contracts COMMAND campus_task_card_tests -o -,txt)
 add_executable(campus_onboarding_tests tests/OnboardingTests.cpp)
 target_link_libraries(campus_onboarding_tests PRIVATE campus_adapters campus_storage Qt6::Test)
+target_compile_definitions(campus_onboarding_tests PRIVATE ONBOARDING_RESUME_FIXTURES="${CMAKE_SOURCE_DIR}/tests/fixtures/onboarding-resume")
 target_compile_definitions(campus_onboarding_tests PRIVATE JLU_FIXTURES="${CMAKE_SOURCE_DIR}/tests/fixtures/jlu"
     GENERAL_TEMPLATE_FIXTURES="${CMAKE_SOURCE_DIR}/tests/fixtures/general-templates"
     TEST_SCHOOL_SEEDS_DIR="${CMAKE_SOURCE_DIR}/tests/fixtures/university-seeds")

@@ -16,6 +16,7 @@ class ResourceService;
 class ResourceDiscovery;
 class ResourcePage;
 class OverviewPage;
+class NavigationSidebar;
 
 class MainWindow final : public QMainWindow {
     Q_OBJECT
@@ -36,9 +37,11 @@ class MainWindow final : public QMainWindow {
     void reminderSoundSettingsRequested();
 
   protected:
+    void resizeEvent(QResizeEvent *event) override;
     void closeEvent(QCloseEvent *event) override;
 
   private:
+    NavigationSidebar *sidebar_ = nullptr;
     NoticePage *notices_;
     TaskPage *tasks_;
     CalendarPage *calendar_;

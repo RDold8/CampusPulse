@@ -16,6 +16,7 @@
 #include <QtTest>
 #include <QComboBox>
 #include <QDate>
+#include <QTimeZone>
 #include <QDir>
 #include <QDialog>
 #include <QDesktopServices>
@@ -88,6 +89,50 @@ class DesktopTests final : public QObject {
         output.write(QJsonDocument(result).toJson());
     }
   private slots:
+    void overviewFiltersSchoolDayAndOverdue() {
+        const auto school = SchoolPackage::load(CONFIG_FILE);
+        QTemporaryDir folder;
+        Database database(folder.filePath("schedule.sqlite"));
+        SqliteRepository repository(database);
+        SqliteSourceRepository sourceRepository(database);
+        SqliteTaskRepository taskRepository(database);
+        NoticeService notices(repository, school.id.toStdString());
+        SourceService sources(school.id.toStdString(), school.catalog, sourceRepository);
+        TaskService tasks(school.id.toStdString(), school.timeZone.toStdString(), taskRepository, notices);
+        const QTimeZone zone(school.timeZone.toUtf8());
+        const auto today = QDateTime::currentDateTimeUtc().toTimeZone(zone).date();
+        for (int offset : {-1, 1, 0}) {
+            auto task = tasks.manualDraft();
+            task.title = "计划" + std::to_string(offset);
+            task.time.precision = TimePrecision::DateOnly;
+            task.time.date = today.addDays(offset).toString(Qt::ISODate).toStdString();
+            task.time.confirmation = TimeConfirmation::Personal;
+            tasks.save(task, true);
+        }
+        auto early = tasks.manualDraft();
+        early.title = "凌晨核对";
+        early.time.precision = TimePrecision::DateTime;
+        early.time.utcDateTime = today.startOfDay(zone).toUTC().toString(Qt::ISODate).toStdString();
+        early.time.confirmation = TimeConfirmation::Personal;
+        early = tasks.save(early, true);
+        OverviewPage page(school, notices, sources, tasks);
+        auto *list = control<QListWidget>(page, "overviewTasks");
+        QCOMPARE(list->count(), 4);
+        QVERIFY(list->item(0)->text().contains("计划0"));
+        QCOMPARE(list->item(1)->data(Qt::UserRole).toString(), QString::fromStdString(early.id));
+        control<QPushButton>(page, "overviewFilterToday")->click();
+        page.reload();
+        QVERIFY(!list->item(0)->isHidden() && !list->item(1)->isHidden());
+        QVERIFY(list->item(2)->isHidden() && list->item(3)->isHidden());
+        control<QPushButton>(page, "overviewFilterOverdue")->click();
+        QVERIFY(list->item(0)->isHidden() && list->item(2)->isHidden());
+        QVERIFY(!list->item(3)->isHidden());
+        if (QDateTime::currentDateTimeUtc().toString(Qt::ISODate).toStdString() > early.time.utcDateTime)
+            QVERIFY(!list->item(1)->isHidden());
+        control<QPushButton>(page, "overviewFilterAll")->click();
+        for (int i = 0; i < list->count(); ++i)
+            QVERIFY(!list->item(i)->isHidden());
+    }
     void overviewUsesCacheAndOpensSelectedNotice() {
         BrandTheme::installApplication(*qobject_cast<QApplication *>(QCoreApplication::instance()));
         const auto school = SchoolPackage::load(CONFIG_FILE);
@@ -144,6 +189,21 @@ class DesktopTests final : public QObject {
         }
         overviewButton->click();
         QCOMPARE(tabs->currentWidget()->objectName(), QString("overviewPage"));
+        auto *globalSearch = control<QLineEdit>(window, "globalSearchInput");
+        globalSearch->setText("重修");
+        QTest::keyClick(globalSearch, Qt::Key_Return);
+        auto *hits = control<QListWidget>(window, "localSearchResults");
+        QTRY_VERIFY(hits->isVisible());
+        QTRY_COMPARE(hits->count(), 1);
+        hits->setCurrentRow(0);
+        const auto preview = QDir::current().filePath("redesign-preview");
+        QVERIFY(QDir().mkpath(preview));
+        QTRY_VERIFY(hits->geometry().top() > 0);
+        QVERIFY(hits->window()->grab().save(preview + "/search.png"));
+        control<QPushButton>(window, "localSearchOpenButton")->click();
+        QTRY_COMPARE(tabs->currentIndex(), 0);
+        QVERIFY(!network.busy());
+        overviewButton->click();
         // Cancel the real manual editor: navigation must not pretend a task was saved.
         QTimer::singleShot(0, &window, [] {
             if (auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget()))
@@ -161,16 +221,21 @@ class DesktopTests final : public QObject {
         window.resize(600, 600);
         QTRY_COMPARE(window.width(), 600);
         QTRY_COMPARE(splitter->orientation(), Qt::Vertical);
+        QTRY_VERIFY(overview->width() >= 500);
+        QCoreApplication::processEvents();
+        QVERIFY(window.grab().save(preview + "/compact.png"));
         auto largeFont = overview->font();
         largeFont.setPointSizeF((largeFont.pointSizeF() > 0 ? largeFont.pointSizeF() : 10.5) * 1.5);
         overview->setFont(largeFont);
         auto *scroll = control<QScrollArea>(window, "overviewScroll");
         QTRY_VERIFY(scroll->verticalScrollBar()->maximum() > 0);
-        QVERIFY(scroll->widget()->width() <= scroll->viewport()->width());
+        QTRY_VERIFY(scroll->widget()->width() <= scroll->viewport()->width());
         overview->setFont(window.font());
         window.resize(1800, 1000);
         QTRY_COMPARE(splitter->orientation(), Qt::Horizontal);
         QVERIFY(control<QLabel>(window, "overviewSummary")->text().contains("1 项待办未完成"));
+        QCoreApplication::processEvents();
+        QVERIFY(window.grab().save(preview + "/overview.png"));
         const auto captures = QString(EVIDENCE_DIR) + "/upgrade-2026-10-14";
         QVERIFY(QDir().mkpath(captures));
         QVERIFY(window.grab().save(captures + "/qt-overview.png"));
@@ -183,11 +248,14 @@ class DesktopTests final : public QObject {
         auto *noticeSplitter = control<QSplitter>(window, "noticeSplitter");
         window.resize(600, 600);
         QTRY_COMPARE(noticeSplitter->orientation(), Qt::Vertical);
+        QTRY_VERIFY(page->width() >= 500);
+        QCoreApplication::processEvents();
         QVERIFY(window.grab().save(captures + "/qt-notice-narrow.png"));
         page->setFont(largeFont);
         auto *noticeScroll = control<QScrollArea>(window, "noticeScroll");
         QTRY_VERIFY(noticeScroll->verticalScrollBar()->maximum() > 0);
-        QVERIFY(noticeScroll->widget()->width() <= noticeScroll->viewport()->width());
+        QTRY_VERIFY(noticeScroll->widget()->width() <= noticeScroll->viewport()->width());
+        QVERIFY(window.grab().save(preview + "/notice-large-font.png"));
         auto *table = control<QTableView>(window, "noticeTable");
         table->setFocus();
         QSignalSpy activated(table, &QTableView::activated);

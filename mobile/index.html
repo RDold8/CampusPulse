@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#153fba">
+<title>校园通知 · CampusPulse</title>
+<link rel="manifest" href="app.webmanifest">
+<style>
+*{box-sizing:border-box}body{margin:0;font:15px/1.55 system-ui,"Microsoft YaHei",sans-serif;color:#172544;background:#f1f4fa}
+main{max-width:670px;margin:auto;padding-bottom:100px}header{padding:calc(20px + env(safe-area-inset-top)) 21px 24px;background:linear-gradient(120deg,#123498,#215add);color:white;border-radius:0 0 26px 26px}
+.row,nav{display:flex;align-items:center;gap:9px}.row{justify-content:space-between}button,select,input,a{font:inherit;color:inherit;border:0;border-radius:12px;padding:10px 14px;background:white;cursor:pointer;text-decoration:none}button:active{transform:scale(.98)}
+h1{font-size:27px;margin:22px 0 13px}h2{font-size:20px;line-height:1.45;margin:14px 0}b{letter-spacing:.3px}select{background:#ffffff20;color:white;max-width:53%;padding:9px}option{color:#172544}input{width:100%;color:#172544;min-height:46px;cursor:text;min-width:0}
+#tabs{display:flex;overflow:auto;padding:17px 16px 6px;gap:8px}#tabs button{white-space:nowrap;padding:8px 16px}button.on,.action{background:#164dcc;color:white}#info,small{font-size:13px;color:#526581}#info{margin:8px 20px 12px}
+article,.empty{margin:10px 15px;border-radius:17px;padding:16px;background:white;box-shadow:0 2px 7px #17346007}article button{display:block;text-align:left;width:100%;padding:8px 0;background:none;font-size:17px;font-weight:650}article.read button{color:#607088}
+.tag{background:#edf3ff;color:#164dcc;border-radius:7px;font-size:12px;padding:3px 8px}.exam{background:#fff2df;color:#954908}
+nav{position:fixed;bottom:0;left:50%;transform:translateX(-50%);width:min(670px,100%);padding:10px 12px calc(10px + env(safe-area-inset-bottom));background:white;box-shadow:0 -4px 25px #1835680c;border-top:1px solid #e2e7f1}
+nav button{flex:1;color:#51617c;padding:10px 4px;font-weight:600}nav button.on{color:#1245bd;background:#eaf1ff}
+dialog{width:min(94%,560px);padding:22px;border:0;border-radius:22px;color:inherit;max-height:88dvh;overflow:auto}dialog::backdrop{background:#0b1d47a0}dialog input{background:#eff3fa;margin:6px 0 12px}p{white-space:pre-line;overflow-wrap:anywhere}a{display:inline-block;background:#e9f0ff;color:#1548ba}#msg{position:fixed;top:10px;left:5%;width:90%;z-index:2;background:#142e70;color:white;padding:15px;border-radius:14px;box-shadow:0 6px 28px #10224a40}#msg:empty{display:none}#msg button{color:#14378a;float:right;padding:4px 10px}
+footer{padding:10px 20px;color:#60718c;font-size:12px}article .row{flex-wrap:wrap}dialog .row{flex-wrap:wrap}dialog button:not(.action){background:#eff3fa}#todo{color:#1057b6}#todo:empty{display:none}
+#alerts{font-size:13px;color:#1747a7;background:#e4edff;padding:9px 13px}#tools{margin:0 16px 8px}#tools small{flex:1}#copy{line-height:1.85}#sheet>.row:first-child{position:sticky;top:-22px;z-index:1;background:white;padding:8px 0}#sheet>.row:first-child small{flex:1}
+@media(min-width:700px){main{padding-top:24px}header{border-radius:24px}}
+</style>
+<main>
+<header><div class="row"><b>▥　CampusPulse</b><select id="school" aria-label="选择学校"></select></div>
+<h1>校园通知</h1><input type="search" id="query" placeholder="搜索通知、院校与正文" aria-label="搜索通知"></header>
+<div id="tabs"></div><div id="tools" class="row"><small id="status"></small><button id="alerts">开启通知</button></div><div id="info"></div><section id="feed"></section>
+<footer>公开官网快照 · 以原文及后续更正为准<br>提醒保存在当前浏览器。离开页面后请依靠已导入的系统日历。</footer>
+<nav><button>通知</button><button>收藏</button><button>提醒</button></nav>
+</main>
+<dialog id="sheet"><div class="row"><small id="source"></small><button id="close" aria-label="关闭">关闭</button></div>
+<h2 id="title"></h2><p id="copy"></p><div class="row"><a id="original" target="_blank" rel="noopener noreferrer">查看官网原文 ↗</a><button id="star"></button></div>
+<hr style="border:1px solid #eff2f8;margin:21px 0">
+<form id="plan"><label>个人提醒时间（设备当地时间）<input id="when" type="datetime-local" required></label>
+<div class="row"><button class="action">保存提醒</button><button type="button" id="remove">取消提醒</button></div></form>
+<p id="todo"></p><a id="ics" download="CampusPulse.ics">导入手机日历 ↓</a><p><small>保存后本页打开时会提示。日历文件内含一次提醒，导入后请核对系统的提醒设置。修改或删除时请同步处理已导入的事件。</small></p>
+</dialog><div id="msg" role="status"></div>
+<script id="data" type="application/json">[]</script>
+<script>
+const $=s=>document.querySelector(s), q=id=>$('#'+id), data=JSON.parse(q('data').textContent)
+const key='campuspulse-v1', groups=['通知','收藏','提醒']
+let state={school:'全部学校',items:{}},tab=0,tag='全部',current,blob
+try{const v=JSON.parse(localStorage.getItem(key));if(v?.items)state=v}catch{}
+const record=n=>state.items[n.url]??={}
+function el(t,text,cls=''){const x=document.createElement(t);x.textContent=text;x.className=cls;return x}
+function alertUser(text){const b=el('button','知道了');b.onclick=()=>q('msg').replaceChildren();q('msg').replaceChildren(b,document.createTextNode(text))}
+function save(){try{localStorage.setItem(key,JSON.stringify(state))}catch{alertUser('浏览器不允许保存，请导出日历，关闭后可能丢失。')}}
+const latest=data.map(n=>n.url)
+const fresh=state.known?data.filter(n=>!state.known.includes(n.url)):[]
+for(const v of Object.values(state.items)){
+ if(v.saved&&(v.at||v.star)&&!latest.includes(v.saved.url)&&/^https:\/\/[^/]+\.edu\.cn\//i.test(v.saved.url))data.push(v.saved)
+}
+const schools=['全部学校',...new Set(data.map(n=>n.school))]
+schools.forEach(s=>q('school').add(new Option(s,s)))
+if(!schools.includes(state.school))state.school=schools[0]
+q('school').value=state.school
+q('school').onchange=e=>{state.school=e.target.value;tag='全部';save();render()}
+q('query').oninput=render
+const local=t=>new Date(t).toLocaleString('zh-CN',{year:'numeric',month:'long',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false})
+function render(){
+ $('h1').textContent=['校园通知','我的收藏','我的提醒'][tab]
+ document.querySelectorAll('nav button').forEach((b,i)=>{b.className=i===tab?'on':'';b.onclick=()=>{tab=i;tag='全部';q('query').value='';render();scrollTo(0,0)}})
+ let rows=data.filter(n=>(state.school===schools[0]||n.school===state.school)&&(!tab||(tab===1?record(n).star:record(n).at)))
+ const tags=['全部',...new Set(rows.map(n=>n.tag))]
+ if(!tags.includes(tag))tag='全部'
+ q('tabs').replaceChildren(...tags.map(t=>{const b=el('button',t,t===tag?'on':'');b.onclick=()=>{tag=t;render()};return b}))
+ const words=q('query').value.trim().toLowerCase().split(/\s+/)
+ rows=rows.filter(n=>(tag==='全部'||n.tag===tag)&&words.every(w=>[n.title,n.source,n.school,n.body].join(' ').toLowerCase().includes(w)))
+ if(tab===2)rows.sort((a,b)=>record(a).at-record(b).at)
+ q('status').textContent=rows.filter(n=>!record(n).read).length+' 条未读 · '+rows.filter(n=>n.body).length+' 条有正文或摘要'
+ q('info').textContent=rows.length+' 条'+groups[tab]+' · '+(tab===2?'按个人计划时间':'按发布日期')+'　'+state.school
+ q('feed').replaceChildren()
+ if(!rows.length)q('feed').append(el('div',tab===2?'当前范围暂无提醒。打开通知后，选择时间即可添加。':tab===1?'这里还没有收藏。打开通知即可收藏。':'没有匹配的通知，试试其他关键词或学校。','empty'))
+ for(const n of rows){
+  const v=record(n), a=el('article','',v.read?'read':''), head=el('div','','row')
+  head.append(el('span',n.tag,'tag'+(n.tag==='考试'?' exam':'')),el('small',n.date||'日期待核实'))
+  const b=el('button',n.title);b.onclick=()=>openItem(n)
+  const foot=el('div','','row');foot.append(el('small',n.school+' · '+n.source+(n.body?'':' · '+n.kind)),el('small',(v.star?'★ ':'')+(v.at?(v.at<=Date.now()?'已到时间 ':'提醒 ')+local(v.at):v.read?'已读':'查看 ›')))
+  a.append(head,b,foot);q('feed').append(a)
+ }
+}
+function openItem(n){
+ current=n;record(n).read=true;save();render()
+ q('source').textContent=n.school+' · '+n.source+' · '+n.kind
+ q('title').textContent=n.title;q('copy').textContent=n.body||(n.kind==='原文含 PDF'?'原文以 PDF 展示，请在学校官网查看。':'本地暂无正文，请打开官网原文。')
+ q('original').href=n.url;sync();q('sheet').showModal();q('sheet').scrollTop=0
+}
+function sync(){
+ const v=record(current),t=v.at
+ q('star').textContent=v.star?'取消收藏':'☆ 收藏'
+ q('when').value=t?new Date(t-new Date(t).getTimezoneOffset()*60000).toISOString().slice(0,16):''
+ q('todo').textContent=t?'已设置 · '+local(t):''
+ q('remove').hidden=!t;q('ics').style.display=t?'inline-block':'none'
+ if(blob)URL.revokeObjectURL(blob)
+ if(t){
+  const stamp=d=>new Date(d).toISOString().replace(/[-:]/g,'').replace(/\.\d+Z/,'Z')
+  const escape=s=>s.replace(/[\\,;]/g,'\\$&').replace(/[\r\n]+/g,'\\n')
+  const lines=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//CampusPulse//Reminder//CN','BEGIN:VEVENT','UID:'+v.uid+'@campuspulse.local','DTSTAMP:'+stamp(Date.now()),'DTSTART:'+stamp(t),'DTEND:'+stamp(t+900000),'SUMMARY:'+escape(current.title),'DESCRIPTION:'+escape(current.school+' '+current.url),'BEGIN:VALARM','ACTION:DISPLAY','TRIGGER:PT0S','DESCRIPTION:CampusPulse','END:VALARM','END:VEVENT','END:VCALENDAR','']
+  blob=URL.createObjectURL(new Blob([lines.map(s=>s.replace(/(.{22})(?=.)/gu,'$1\r\n ')).join('\r\n')],{type:'text/calendar;charset=utf-8'}));q('ics').href=blob
+ }
+}
+q('close').onclick=()=>q('sheet').close()
+q('star').onclick=()=>{const v=record(current);v.star=!v.star;v.saved=v.star||v.at?current:null;save();q('star').textContent=v.star?'取消收藏':'☆ 收藏';render()}
+q('when').oninput=()=>q('when').setCustomValidity('')
+q('plan').onsubmit=e=>{
+ e.preventDefault();const at=new Date(q('when').value).getTime()
+ if(!(at>Date.now())){q('when').setCustomValidity('请选择未来的时间');q('when').reportValidity();return}
+ const v=record(current);v.uid??=Date.now().toString(36);v.at=at;v.saved=current;v.alerted=false;save();sync();render()
+}
+q('remove').onclick=()=>{const v=record(current);delete v.at;if(!v.star)v.saved=null;save();sync();render()}
+const supported=location.protocol!=='file:'&&window.isSecureContext&&'Notification' in window&&'serviceWorker' in navigator
+function notificationLabel(){
+ q('alerts').hidden=!supported
+ q('alerts').textContent=state.notify?'关闭系统通知':'开启系统通知'
+}
+async function pushNotice(text){
+ if(!supported||!state.notify||Notification.permission!=='granted')return
+ try{const sw=await navigator.serviceWorker.ready;await sw.showNotification('CampusPulse',{body:text,icon:'icon.png'})}
+ catch{alertUser('系统通知发送失败，请检查浏览器权限。'+text)}
+}
+q('alerts').onclick=async()=>{
+ if(state.notify)state.notify=false
+ else{
+  try{state.notify=await Notification.requestPermission()==='granted'}catch{state.notify=false}
+  alertUser(state.notify?'页面运行时，新增通知和到点提醒可显示系统通知。关闭页面后请使用日历。':'未获得权限，仍可使用页面提示和日历。')
+ }
+ notificationLabel();save()
+}
+function tick(){
+ const due=data.filter(n=>{const v=record(n);return v.at&&v.at<=Date.now()&&!v.alerted})
+ if(!due.length||document.hidden)return
+ due.forEach(n=>record(n).alerted=true);save();render()
+ if(q('sheet').open)q('sheet').close()
+ const message='提醒时间到了：'+due.map(n=>n.title).join('、')
+ alertUser(message);pushNotice(message)
+}
+state.known=latest;save();notificationLabel()
+const relevant=fresh.filter(n=>state.school===schools[0]||state.school===n.school)
+if(relevant.length){const text='新增 '+relevant.length+' 条通知 · '+relevant[0].title;alertUser(text);pushNotice(text)}
+render();tick();setInterval(tick,10000);document.addEventListener('visibilitychange',tick)
+if(location.protocol!=='file:'&&navigator.serviceWorker)navigator.serviceWorker.register('sw.js')
+</script>
+</html>

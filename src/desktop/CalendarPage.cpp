@@ -70,6 +70,7 @@ CalendarPage::CalendarPage(const SchoolPackage &school, TaskService &tasks, QWid
     layout->addLayout(controls);
     summary_ = new QLabel;
     summary_->setObjectName("calendarSummary");
+    summary_->setProperty("brandRole", "muted");
     summary_->setWordWrap(true);
     layout->addWidget(summary_);
     auto *splitter = new QSplitter;
@@ -85,10 +86,14 @@ CalendarPage::CalendarPage(const SchoolPackage &school, TaskService &tasks, QWid
     calendar_->setSelectedDate(QDateTime::currentDateTimeUtc().toTimeZone(zone).date());
     splitter->addWidget(calendar_);
     auto *dayPanel = new QWidget;
+    dayPanel->setObjectName("calendarDayPanel");
+    dayPanel->setProperty("brandRole", "card");
     auto *dayLayout = new QVBoxLayout(dayPanel);
-    dayLayout->setContentsMargins(10, 0, 0, 0);
+    dayLayout->setContentsMargins(14, 12, 14, 12);
+    dayLayout->setSpacing(10);
     day_ = new QLabel;
     day_->setObjectName("calendarDayHeading");
+    day_->setProperty("brandRole", "accessHeading");
     dayLayout->addWidget(day_);
     model_ = new QStandardItemModel(this);
     table_ = new QTableView;
@@ -116,6 +121,7 @@ CalendarPage::CalendarPage(const SchoolPackage &school, TaskService &tasks, QWid
     exportSelected_->setObjectName("calendarExportSelectedButton");
     exportMonth_ = new QPushButton("导出当前月份 .ics");
     exportMonth_->setObjectName("calendarExportMonthButton");
+    exportMonth_->setProperty("brandRole", "primary");
     alarms_ = new QCheckBox("包含已启用的提醒");
     alarms_->setObjectName("calendarIncludeAlarms");
     buttons->addWidget(edit_);

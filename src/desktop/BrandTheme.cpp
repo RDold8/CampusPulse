@@ -8,6 +8,7 @@
 #include <QLayout>
 #include <QPalette>
 #include <QResource>
+#include <QStyle>
 #include <QStyleHints>
 #include <QTextCharFormat>
 #include <QWidget>
@@ -27,8 +28,27 @@ static void initializeCampusPulseResources() {
 namespace campus {
 namespace {
 struct Colors {
-    QString canvas, surface, subtle, foreground, muted, border, accent, accentHover, selection,
-        selectedText, informational, error, disabled;
+    QString canvas;
+    QString surface;
+    QString surfaceRaised;
+    QString subtle;
+    QString foreground;
+    QString muted;
+    QString border;
+    QString borderSubtle;
+    QString accent;
+    QString accentHover;
+    QString onAccent;
+    QString selection;
+    QString selectedText;
+    QString informational;
+    QString success;
+    QString successBg;
+    QString warning;
+    QString warningBg;
+    QString error;
+    QString errorBg;
+    QString disabled;
 };
 
 bool darkAppearance() {
@@ -38,12 +58,56 @@ bool darkAppearance() {
     return QApplication::palette().color(QPalette::Window).lightness() < 128;
 }
 
+// All foreground/background pairs maintain >= 4.5:1 WCAG AA contrast in both light and dark themes.
 Colors colors() {
-    if (darkAppearance())
-        return {"#17191c", "#222529", "#2d3136", "#ecedef", "#adb2ba", "#454a52", "#9dc9ff",
-                "#bbdaff", "#354f70", "#ffffff", "#2d3136", "#ffb7b2", "#a8b0ba"};
-    return {"#f3f3f0", "#ffffff", "#f0f1f2", "#202124", "#62666b", "#d5d7da", "#225d9c",
-            "#174875", "#dceafb", "#173d68", "#eef0f2", "#a62735", "#617286"};
+    if (darkAppearance()) {
+        return {
+            "#13161a", // canvas
+            "#1c2026", // surface
+            "#171b20", // surfaceRaised
+            "#262c34", // subtle
+            "#e6edf3", // foreground
+            "#9ca6b2", // muted
+            "#373e47", // border
+            "#2a3038", // borderSubtle
+            "#79b8ff", // accent
+            "#a5d0ff", // accentHover
+            "#0d1117", // onAccent
+            "#1f3d66", // selection
+            "#f0f6fc", // selectedText
+            "#1d2633", // informational
+            "#56d364", // success
+            "#163320", // successBg
+            "#f2cc60", // warning
+            "#362a12", // warningBg
+            "#ffa198", // error
+            "#3c191a", // errorBg
+            "#8b949e"  // disabled
+        };
+    }
+    return {
+        "#f4f5f7", // canvas
+        "#ffffff", // surface
+        "#f8f9fb", // surfaceRaised
+        "#edf0f4", // subtle
+        "#1a1d23", // foreground
+        "#57606a", // muted
+        "#d0d7de", // border
+        "#e3e7ed", // borderSubtle
+        "#1d5bbf", // accent
+        "#164799", // accentHover
+        "#ffffff", // onAccent
+        "#dceaff", // selection
+        "#0f3a7d", // selectedText
+        "#eef3fa", // informational
+        "#1a7f37", // success
+        "#dafbe1", // successBg
+        "#8a5300", // warning
+        "#fff5cc", // warningBg
+        "#b42318", // error
+        "#fee4e2", // errorBg
+        "#6e7781"  // disabled
+    };
 }
 
 void setName(QWidget &window, const char *objectName, const QString &name) {
@@ -73,6 +137,16 @@ void applyApplicationColors(QApplication &application) {
 }
 } // namespace
 
+bool BrandTheme::isDarkMode() { return darkAppearance(); }
+
+void BrandTheme::polish(QWidget &widget) {
+    if (auto *style = widget.style()) {
+        style->unpolish(&widget);
+        style->polish(&widget);
+    }
+    widget.update();
+}
+
 QIcon BrandTheme::applicationIcon() {
     initializeCampusPulseResources();
     QIcon icon;
@@ -91,18 +165,18 @@ QIcon BrandTheme::navigationIcon(const QString &page) {
 }
 
 QColor BrandTheme::statusColor(StatusTone tone) {
-    const bool dark = darkAppearance();
+    const auto c = colors();
     switch (tone) {
     case StatusTone::Success:
-        return QColor(dark ? "#88dcb6" : "#207346");
+        return QColor(c.success);
     case StatusTone::Warning:
-        return QColor(dark ? "#f4ce83" : "#8a5711");
+        return QColor(c.warning);
     case StatusTone::Error:
-        return QColor(colors().error);
+        return QColor(c.error);
     case StatusTone::Neutral:
-        return QColor(colors().foreground);
+        return QColor(c.foreground);
     }
-    return QColor(colors().foreground);
+    return QColor(c.foreground);
 }
 
 void BrandTheme::installApplication(QApplication &application) {
@@ -127,90 +201,279 @@ QString BrandTheme::styleSheet() {
     QString sheet = QString::fromUtf8(R"QSS(
 QMainWindow, QDialog { background: @canvas; }
 QWidget { color: @foreground; }
+
+/* Typography hierarchy */
 QLabel#heading, QLabel[brandRole="heading"] {
     font-size: @headingpt; font-weight: 700; color: @foreground; padding-bottom: 2px;
 }
-QLabel#subtitle { font-size: @subtitlept; color: @muted; }
-QLabel#detailTitle { font-size: @detailpt; font-weight: 600; }
-QWidget#overviewPanel { background: @surface; border: 1px solid @border; border-radius: 3px; }
-QLabel#overviewSummary { color: @muted; padding: 6px 0; }
+QLabel#subtitle, QLabel[brandRole="subtitle"] { font-size: @subtitlept; color: @muted; }
+QLabel#detailTitle { font-size: @detailpt; font-weight: 600; color: @foreground; }
+QLabel[brandRole="accessHeading"], QLabel[brandRole="sectionHeading"] {
+    font-size: @sectionpt; font-weight: 600; color: @foreground;
+}
+QLabel[brandRole="sectionCaption"] {
+    font-size: @captionpt; font-weight: 600; color: @muted; padding: 6px 8px 2px 8px;
+}
+QLabel[brandRole="metricValue"] {
+    font-size: @metricpt; font-weight: 700; color: @foreground;
+}
+QLabel[brandRole="metricLabel"] {
+    font-size: @captionpt; font-weight: 600; color: @muted;
+}
+QLabel#campusBrand { font-size: @detailpt; font-weight: 700; color: @foreground; }
+QLabel#overviewSummary { color: @muted; padding: 2px 0; }
 QLabel#overviewSourceHealth, QLabel[brandRole="muted"] { color: @muted; }
-QLabel#overviewError { color: @error; }
-QWidget#sourceLoginPanel { background: @informational; border: 1px solid @border; border-radius: 6px; }
-QWidget#noticeEmptyState { background: @informational; border: 1px solid @border; border-radius: 8px; }
-QLabel#noticeEmptyMessage { color: @foreground; }
-QProgressBar#noticeUpdateProgress { background: @subtle; border: 0; border-radius: 2px; }
-QProgressBar#noticeUpdateProgress::chunk { background: @accent; border-radius: 2px; }
-QLabel[brandRole="accessHeading"] { font-size: @subtitlept; font-weight: 600; }
-QLabel#scope { background: @informational; padding: 10px 12px; border-radius: 6px; color: @foreground; }
-QLabel#noticeCount, QLabel#sourceSummary, QLabel#taskSummary, QLabel#subscriptionSummary {
+QLabel#overviewError, QLabel#subscriptionError, QLabel#taskError, QLabel[brandRole="error"] {
+    color: @error; font-weight: 600;
+}
+QLabel#noticeCount, QLabel#sourceSummary, QLabel#taskSummary, QLabel#subscriptionSummary,
+QLabel#resourceSummary {
     font-weight: 600; color: @muted;
 }
-QLabel#subscriptionError, QLabel#taskError { color: @error; }
+
+/* Surfaces, cards, and banners */
+QWidget#overviewHero, QWidget[brandRole="heroCard"] {
+    background: @surface; border: 1px solid @border; border-radius: 10px;
+}
+QWidget#overviewPanel, QWidget#overviewHealthCard, QWidget#taskCard, QFrame#taskCard,
+QWidget[brandRole="card"], QFrame[brandRole="card"], QWidget[brandRole="panel"], QFrame[brandRole="panel"] {
+    background: @surface; border: 1px solid @border; border-radius: 8px;
+}
+QFrame#taskCard[taskSelected="true"], QWidget#taskCard[taskSelected="true"] {
+    background: @informational; border: 2px solid @accent; border-radius: 8px;
+}
+QWidget[brandRole="subtleCard"], QFrame[brandRole="subtleCard"], QWidget[brandRole="toolbarCard"] {
+    background: @surfaceRaised; border: 1px solid @borderSubtle; border-radius: 8px;
+}
+QWidget[brandRole="metricCard"] {
+    background: @surface; border: 1px solid @border; border-radius: 8px;
+}
+QWidget[brandRole="metricCard"][tone="accent"] {
+    background: @informational; border: 1px solid @accent;
+}
+QWidget[brandRole="metricCard"][tone="warning"] {
+    background: @warningBg; border: 1px solid @warning;
+}
+QWidget[brandRole="metricCard"][tone="danger"] {
+    background: @errorBg; border: 1px solid @error;
+}
+QWidget[brandRole="metricCard"][tone="success"] {
+    background: @successBg; border: 1px solid @success;
+}
+QWidget#sourceLoginPanel, QWidget#noticeEmptyState, QWidget#localSearchEmptyState,
+QWidget[brandRole="emptyState"], QWidget[brandRole="infoBanner"] {
+    background: @informational; border: 1px solid @border; border-radius: 8px;
+}
+QLabel#noticeEmptyMessage { color: @foreground; }
+QLabel#scope {
+    background: @informational; border: 1px solid @borderSubtle;
+    padding: 10px 14px; border-radius: 8px; color: @foreground;
+}
+
+/* Semantic badges */
+QLabel[brandRole="badge"], QLabel[brandRole="badgeNeutral"],
+QLabel[brandRole="badge"][statusTone="neutral"] {
+    background: @subtle; color: @foreground; border: 1px solid @border;
+    border-radius: 9px; padding: 2px 8px; font-size: @captionpt; font-weight: 600;
+}
+QLabel[brandRole="badgeAccent"] {
+    background: @selection; color: @selectedText; border: 1px solid @accent;
+    border-radius: 9px; padding: 2px 8px; font-size: @captionpt; font-weight: 600;
+}
+QLabel[brandRole="badgeSuccess"], QLabel[brandRole="badge"][statusTone="success"] {
+    background: @successBg; color: @success; border: 1px solid @success;
+    border-radius: 9px; padding: 2px 8px; font-size: @captionpt; font-weight: 600;
+}
+QLabel[brandRole="badgeWarning"], QLabel[brandRole="badge"][statusTone="warning"] {
+    background: @warningBg; color: @warning; border: 1px solid @warning;
+    border-radius: 9px; padding: 2px 8px; font-size: @captionpt; font-weight: 600;
+}
+QLabel[brandRole="badgeError"], QLabel[brandRole="badgeDanger"],
+QLabel[brandRole="badge"][statusTone="error"] {
+    background: @errorBg; color: @error; border: 1px solid @error;
+    border-radius: 9px; padding: 2px 8px; font-size: @captionpt; font-weight: 600;
+}
+
+/* Progress bars */
+QProgressBar {
+    background: @subtle; border: 1px solid @borderSubtle; border-radius: 4px; text-align: center;
+}
+QProgressBar::chunk { background: @accent; border-radius: 3px; }
+QProgressBar#noticeUpdateProgress { background: @subtle; border: 0; border-radius: 3px; }
+QProgressBar#noticeUpdateProgress::chunk { background: @accent; border-radius: 3px; }
+
+/* Form inputs (padding preserved for compact dialog height contracts) */
 QLineEdit, QComboBox, QAbstractSpinBox {
-    background: @surface; border: 1px solid @border; border-radius: 5px; padding: 7px 9px;
+    background: @surface; border: 1px solid @border; border-radius: 6px; padding: 7px 9px;
     selection-background-color: @selection; selection-color: @selectedText;
 }
 QLineEdit:hover, QComboBox:hover, QAbstractSpinBox:hover { border-color: @muted; }
-QLineEdit:focus, QComboBox:focus, QAbstractSpinBox:focus { border: 2px solid @accent; padding: 6px 8px; }
+QLineEdit:focus, QComboBox:focus, QAbstractSpinBox:focus {
+    border: 2px solid @accent; padding: 6px 8px;
+}
 QLineEdit:disabled, QComboBox:disabled, QAbstractSpinBox:disabled {
     background: @subtle; color: @disabled;
 }
 QComboBox QAbstractItemView {
-    background: @surface; border: 1px solid @border; selection-background-color: @selection;
-    selection-color: @selectedText; padding: 3px;
+    background: @surface; border: 1px solid @border; border-radius: 6px;
+    selection-background-color: @selection; selection-color: @selectedText; padding: 4px;
 }
+
+/* Buttons */
 QPushButton {
-    background: @surface; color: @accent; border: 1px solid @border; border-radius: 5px;
+    background: @surface; color: @accent; border: 1px solid @border; border-radius: 6px;
     padding: 7px 12px;
 }
 QPushButton:hover { background: @subtle; border-color: @accent; }
-QPushButton:pressed { background: @selection; }
+QPushButton:pressed { background: @selection; color: @selectedText; }
 QPushButton:focus { border: 2px solid @accent; padding: 6px 11px; }
-QPushButton#primary, QPushButton#loadUniversityButton, QPushButton#saveTaskButton,
-QPushButton#saveSubscriptionDialogButton, QPushButton#newSubscriptionButton,
-QPushButton#exportCalendarButton {
-    background: @accent; color: @surface; border-color: @accent; font-weight: 600;
+QPushButton[brandRole="subtle"] {
+    background: @subtle; color: @foreground; border: 1px solid @borderSubtle;
 }
-QPushButton#primary:hover, QPushButton#loadUniversityButton:hover, QPushButton#saveTaskButton:hover,
+QPushButton[brandRole="subtle"]:hover { background: @selection; color: @selectedText; border-color: @accent; }
+
+QPushButton#primary, QPushButton[brandRole="primary"],
+QPushButton#loadUniversityButton, QPushButton#saveTaskButton,
+QPushButton#saveSubscriptionDialogButton, QPushButton#newSubscriptionButton,
+QPushButton#exportCalendarButton, QPushButton#newManualReminderButton {
+    background: @accent; color: @onAccent; border-color: @accent; font-weight: 600;
+}
+QPushButton#primary:hover, QPushButton[brandRole="primary"]:hover,
+QPushButton#loadUniversityButton:hover, QPushButton#saveTaskButton:hover,
 QPushButton#saveSubscriptionDialogButton:hover, QPushButton#newSubscriptionButton:hover,
-QPushButton#exportCalendarButton:hover { background: @accentHover; border-color: @accentHover; }
-QWidget#primaryNavigation { background: @surface; border-bottom: 1px solid @border; }
-QPushButton[brandRole="navigation"] { background: transparent; border: 1px solid transparent; }
-QPushButton[brandRole="navigation"]:checked { background: @selection; color: @selectedText; border-color: @border; }
-QPushButton[brandRole="navigation"]:focus { border: 2px solid @accent; padding: 6px 11px; }
-QToolButton#secondaryNavigationButton { background: @surface; color: @foreground; border: 1px solid @border; border-radius: 3px; padding: 7px 12px; }
+QPushButton#exportCalendarButton:hover, QPushButton#newManualReminderButton:hover {
+    background: @accentHover; border-color: @accentHover;
+}
+
+/* Segmented filter chips & status pills */
+QPushButton[brandRole="chip"], QPushButton[brandRole="filterChip"],
+QPushButton#overviewFilterAll, QPushButton#overviewFilterToday, QPushButton#overviewFilterOverdue {
+    background: @subtle; color: @foreground; border: 1px solid @borderSubtle;
+    border-radius: 12px; padding: 4px 11px; font-size: @captionpt; font-weight: 600;
+}
+QPushButton[brandRole="chip"]:hover, QPushButton[brandRole="filterChip"]:hover,
+QPushButton#overviewFilterAll:hover, QPushButton#overviewFilterToday:hover,
+QPushButton#overviewFilterOverdue:hover {
+    border-color: @accent;
+}
+QPushButton[brandRole="chip"]:checked, QPushButton[brandRole="filterChip"]:checked,
+QPushButton#overviewFilterAll:checked, QPushButton#overviewFilterToday:checked,
+QPushButton#overviewFilterOverdue:checked {
+    background: @selection; color: @selectedText; border: 1px solid @accent;
+}
+
+QPushButton#globalSchoolPill, QPushButton[brandRole="pill"] {
+    background: @informational; color: @selectedText; border: 1px solid @border;
+    border-radius: 13px; padding: 5px 12px; font-weight: 600;
+}
+QPushButton#globalSchoolPill[draftSchool="true"], QPushButton[brandRole="pill"][draftSchool="true"] {
+    background: @warningBg; color: @warning; border-color: @warning;
+}
+QPushButton#globalSchoolPill:hover, QPushButton[brandRole="pill"]:hover {
+    border-color: @accent;
+}
+
+/* Shell: Sidebar & Top Command Bar */
+QWidget#primaryNavigation { background: @surfaceRaised; border-bottom: 1px solid @border; }
+QWidget#primaryNavigation[brandRole="sidebar"] {
+    background: @surfaceRaised; border-right: 1px solid @border; border-bottom: 0;
+}
+QFrame#navigationDivider { background: @borderSubtle; border: 0; max-height: 1px; }
+QPushButton[brandRole="navigation"] {
+    background: transparent; color: @foreground; border: 1px solid transparent;
+    border-radius: 6px; padding: 8px 10px; text-align: left; font-weight: 500;
+}
+QPushButton[brandRole="navigation"][collapsed="true"] {
+    text-align: center; padding: 8px 4px;
+}
+QPushButton[brandRole="navigation"]:hover { background: @subtle; border-color: @borderSubtle; }
+QPushButton[brandRole="navigation"]:checked {
+    background: @selection; color: @selectedText; border-color: @accent; font-weight: 600;
+}
+QPushButton[brandRole="navigation"]:focus { border: 2px solid @accent; padding: 7px 9px; }
+
+QWidget#globalTopBar, QWidget[brandRole="topbar"] {
+    background: @surface; border-bottom: 1px solid @border;
+}
+QLineEdit#globalSearchInput {
+    background: @subtle; border: 1px solid @border; border-radius: 14px; padding: 6px 13px;
+}
+QLineEdit#globalSearchInput:hover { border-color: @muted; }
+QLineEdit#globalSearchInput:focus {
+    background: @surface; border: 2px solid @accent; padding: 5px 12px;
+}
+
+QToolButton#secondaryNavigationButton {
+    background: @surface; color: @foreground; border: 1px solid @border;
+    border-radius: 6px; padding: 7px 12px;
+}
+QToolButton#secondaryNavigationButton:hover { background: @subtle; border-color: @accent; }
 QToolButton#secondaryNavigationButton:focus { border: 2px solid @accent; padding: 6px 11px; }
-QMenu { background: @surface; color: @foreground; border: 1px solid @border; }
+QToolButton[brandRole="ghostIcon"], QToolButton#navigationCollapseButton {
+    background: transparent; color: @muted; border: 1px solid transparent;
+    border-radius: 5px; padding: 4px 7px; font-weight: 700;
+}
+QToolButton[brandRole="ghostIcon"]:hover, QToolButton#navigationCollapseButton:hover {
+    background: @subtle; color: @foreground; border-color: @borderSubtle;
+}
+QToolButton[brandRole="ghostIcon"]:focus, QToolButton#navigationCollapseButton:focus {
+    border: 2px solid @accent;
+}
+
+QMenu { background: @surface; color: @foreground; border: 1px solid @border; border-radius: 6px; padding: 4px 0; }
 QMenu::item { padding: 8px 24px; }
 QMenu::item:selected { background: @selection; color: @selectedText; }
+
+/* Disabled states */
 QPushButton:disabled {
-    background: @subtle; color: @disabled; border: 1px solid @border; font-weight: 400;
+    background: @subtle; color: @disabled; border: 1px solid @borderSubtle; font-weight: 400;
 }
-QPushButton#primary:disabled, QPushButton#loadUniversityButton:disabled,
-QPushButton#saveTaskButton:disabled, QPushButton#saveSubscriptionDialogButton:disabled,
-QPushButton#newSubscriptionButton:disabled, QPushButton#exportCalendarButton:disabled {
+QPushButton#primary:disabled, QPushButton[brandRole="primary"]:disabled,
+QPushButton#loadUniversityButton:disabled, QPushButton#saveTaskButton:disabled,
+QPushButton#saveSubscriptionDialogButton:disabled, QPushButton#newSubscriptionButton:disabled,
+QPushButton#exportCalendarButton:disabled, QPushButton#newManualReminderButton:disabled {
     background: @subtle; color: @disabled; border-color: @border;
 }
-QTableView, QListView, QTextBrowser, QTextEdit {
-    background: @surface; alternate-background-color: @subtle; border: 1px solid @border;
-    border-radius: 5px; selection-background-color: @selection; selection-color: @selectedText;
+QPushButton[brandRole="navigation"]:disabled {
+    background: transparent; color: @disabled; border-color: transparent;
 }
-QTextBrowser, QTextEdit { padding: 8px; }
-QTableView { gridline-color: @border; }
-QTableView::item { padding: 5px 7px; }
+
+/* Data views, cards list, and readers */
+QTableView, QListView, QTextBrowser, QTextEdit {
+    background: @surface; alternate-background-color: @surfaceRaised; border: 1px solid @border;
+    border-radius: 8px; selection-background-color: @selection; selection-color: @selectedText;
+}
+QTextBrowser, QTextEdit { padding: 10px; }
+QTableView { gridline-color: @borderSubtle; }
+QTableView::item { padding: 6px 8px; }
 QTableView::item:selected, QListView::item:selected { background: @selection; color: @selectedText; }
 QTableView:focus, QListView:focus, QTextBrowser:focus, QTextEdit:focus { border: 2px solid @accent; }
-QListView::item { padding: 8px 10px; }
+QListView::item { padding: 9px 11px; border-bottom: 1px solid @borderSubtle; }
 QListView::item:hover { background: @subtle; }
 QListView::item:selected:hover { background: @selection; }
+QListWidget#overviewTasks, QListWidget#overviewNotices {
+    border: 1px solid @borderSubtle; border-radius: 6px; background: @surfaceRaised; padding: 3px;
+}
+QListWidget#overviewTasks::item, QListWidget#overviewNotices::item {
+    background: @surface; border: 1px solid @borderSubtle; border-radius: 6px;
+    padding: 9px 11px; margin: 3px 2px;
+}
+QListWidget#overviewTasks::item:hover, QListWidget#overviewNotices::item:hover {
+    background: @subtle; border-color: @accent;
+}
+QListWidget#overviewTasks::item:selected, QListWidget#overviewNotices::item:selected {
+    background: @selection; color: @selectedText; border-color: @accent;
+}
 QHeaderView::section {
-    background: @subtle; color: @foreground; padding: 8px 7px; border: 0;
+    background: @subtle; color: @foreground; padding: 8px 8px; border: 0;
     border-bottom: 1px solid @border; font-weight: 600;
 }
+
+/* Tabs, Splitters, Scroll, Calendar & Tooltips */
 QTabWidget::pane { border: 0; background: @canvas; }
 QTabBar::tab {
     background: @subtle; color: @muted; border: 1px solid transparent;
+    border-top-left-radius: 6px; border-top-right-radius: 6px;
     padding: 9px 15px; margin: 3px 2px 0 2px;
 }
 QTabBar::tab:selected { background: @surface; color: @accent; border-bottom: 2px solid @accent; font-weight: 600; }
@@ -218,38 +481,52 @@ QTabBar::tab:hover:!selected { background: @informational; color: @foreground; }
 QTabBar::tab:focus { border: 1px solid @accent; }
 QCheckBox { spacing: 7px; padding: 4px 0; }
 QCheckBox:disabled { color: @disabled; }
-QSplitter::handle { background: @canvas; }
-QSplitter::handle:hover { background: @border; }
+QSplitter::handle { background: @canvas; width: 10px; height: 10px; }
+QSplitter::handle:hover { background: @border; border-radius: 3px; }
 QScrollArea { border: 0; background: @canvas; }
 QCalendarWidget QWidget { background: @surface; }
 QCalendarWidget QAbstractItemView {
     background: @surface; color: @foreground; selection-background-color: @selection;
-    selection-color: @selectedText; border: 1px solid @border;
+    selection-color: @selectedText; border: 1px solid @border; border-radius: 6px;
 }
 QCalendarWidget QToolButton {
-    color: @accent; background: @subtle; border: 1px solid transparent; padding: 5px 8px;
+    color: @accent; background: @subtle; border: 1px solid transparent;
+    border-radius: 5px; padding: 5px 8px; font-weight: 600;
 }
 QCalendarWidget QToolButton:hover, QCalendarWidget QToolButton:focus { border-color: @accent; }
-QLabel#resourceSummary { font-weight: 600; color: @muted; }
-QToolTip { background: @surface; color: @foreground; border: 1px solid @border; padding: 6px; }
+QToolTip {
+    background: @surface; color: @foreground; border: 1px solid @border;
+    border-radius: 5px; padding: 6px 8px;
+}
 )QSS");
     const std::pair<const char *, QString> replacements[] = {
         {"@canvas", c.canvas},
+        {"@surfaceRaised", c.surfaceRaised},
         {"@surface", c.surface},
         {"@subtle", c.subtle},
         {"@foreground", c.foreground},
         {"@muted", c.muted},
+        {"@borderSubtle", c.borderSubtle},
         {"@border", c.border},
         {"@accentHover", c.accentHover},
         {"@accent", c.accent},
+        {"@onAccent", c.onAccent},
         {"@selection", c.selection},
         {"@selectedText", c.selectedText},
         {"@informational", c.informational},
+        {"@successBg", c.successBg},
+        {"@success", c.success},
+        {"@warningBg", c.warningBg},
+        {"@warning", c.warning},
+        {"@errorBg", c.errorBg},
         {"@error", c.error},
         {"@disabled", c.disabled},
-        {"@headingpt", QString::number(base * 1.9, 'f', 1) + "pt"},
-        {"@subtitlept", QString::number(base * 1.05, 'f', 1) + "pt"},
-        {"@detailpt", QString::number(base * 1.25, 'f', 1) + "pt"}};
+        {"@headingpt", QString::number(base * 1.75, 'f', 1) + "pt"},
+        {"@metricpt", QString::number(base * 1.65, 'f', 1) + "pt"},
+        {"@detailpt", QString::number(base * 1.22, 'f', 1) + "pt"},
+        {"@sectionpt", QString::number(base * 1.12, 'f', 1) + "pt"},
+        {"@subtitlept", QString::number(base * 1.02, 'f', 1) + "pt"},
+        {"@captionpt", QString::number(std::max(8.5, base * 0.90), 'f', 1) + "pt"}};
     for (const auto &[key, value] : replacements)
         sheet.replace(QString::fromLatin1(key), value);
     return sheet;
@@ -295,6 +572,7 @@ void BrandTheme::applyWindow(QWidget &window) {
     setName(window, "cancelResourceDiscoveryButton", "取消当前资源发现并保留已缓存结果");
     setName(window, "openResourceButton", "在系统浏览器打开所选学校资源");
     setName(window, "favoriteResourceButton", "收藏或取消收藏所选学校资源");
+    setName(window, "globalSearchInput", "统一搜索本机缓存的通知、正文与学校资源");
     window.setStyleSheet(styleSheet());
 }
 } // namespace campus

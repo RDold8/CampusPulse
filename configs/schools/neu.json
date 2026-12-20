@@ -1,0 +1,62 @@
+{
+  "schema_version": "0.1-draft",
+  "status": "draft",
+  "categories": [
+    "exam",
+    "competition",
+    "scholarship",
+    "campus_activity",
+    "academic_affairs",
+    "career"
+  ],
+  "fetch_defaults": {
+    "interval_minutes": 60,
+    "jitter_seconds": 300,
+    "per_host_concurrency": 1,
+    "min_request_interval_seconds": 3,
+    "respect_source_policy": true,
+    "conditional_requests": true
+  },
+  "school": {
+    "key": "cn-neu",
+    "name": "东北大学",
+    "aliases": [
+      "NEU"
+    ],
+    "country": "CN",
+    "province": "辽宁省",
+    "city": "沈阳市",
+    "timezone": "Asia/Shanghai",
+    "official_homepage": "https://www.neu.edu.cn/"
+  },
+  "sources": [
+    {
+      "key": "neu-public",
+      "name": "学生指导服务中心",
+      "discovery_url": "https://zdfw.neu.edu.cn/",
+      "entry_url": "https://zdfw.neu.edu.cn/2890/list.htm",
+      "allowed_hosts": [
+        "zdfw.neu.edu.cn"
+      ],
+      "adapter": "html_list_detail",
+      "enabled": true,
+      "validation_state": "adapter_verified",
+      "category_hints": [
+        "academic_affairs"
+      ],
+      "extraction": {
+        "query_language": "css",
+        "item_selector": "li.list_item",
+        "title_selector": ".Article_Title a[href]",
+        "date_selector": ".Article_PublishDate",
+        "body_selector": ".wp_articlecontent",
+        "attachment_selector": "a[href*=\"download.jsp\"]"
+      },
+      "pending": [
+        "历史翻页",
+        "其他院系入口"
+      ]
+    }
+  ],
+  "reviewed_at": "2026-12-20"
+}

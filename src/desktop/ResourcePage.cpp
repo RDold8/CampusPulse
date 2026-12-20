@@ -111,13 +111,20 @@ ResourcePage::ResourcePage(const SchoolPackage &school, ResourceService &resourc
     subtitle->setObjectName("subtitle");
     subtitle->setTextFormat(Qt::PlainText);
     layout->addWidget(subtitle);
-    auto *scope = new QLabel("默认展示全部学习阶段。入口可访问不代表已获得资源权限。"
-                             "账号、机构授权和试用范围请查看学校或提供方说明。");
+    auto *scope = new QLabel("入口可访问不代表已获得资源权限；账号、机构授权和试用范围请以学校说明为准。");
     scope->setObjectName("scope");
     scope->setWordWrap(true);
     layout->addWidget(scope);
 
+    auto *filterCard = new QWidget;
+    filterCard->setObjectName("resourceFilterCard");
+    filterCard->setProperty("brandRole", "card");
+    auto *filterCardLayout = new QVBoxLayout(filterCard);
+    filterCardLayout->setContentsMargins(14, 12, 14, 12);
+    filterCardLayout->setSpacing(10);
+
     auto *filters = new QHBoxLayout;
+    filters->setSpacing(8);
     category_ = new QComboBox;
     category_->setObjectName("resourceCategoryFilter");
     category_->setAccessibleName("学校资源类别");
@@ -143,9 +150,10 @@ ResourcePage::ResourcePage(const SchoolPackage &school, ResourceService &resourc
     filters->addWidget(stage_);
     filters->addWidget(search_, 1);
     filters->addWidget(favorites_);
-    layout->addLayout(filters);
+    filterCardLayout->addLayout(filters);
 
     auto *controls = new QHBoxLayout;
+    controls->setSpacing(8);
     summary_ = new QLabel;
     summary_->setObjectName("resourceSummary");
     summary_->setWordWrap(true);
@@ -156,7 +164,8 @@ ResourcePage::ResourcePage(const SchoolPackage &school, ResourceService &resourc
     cancel_->setObjectName("cancelResourceDiscoveryButton");
     controls->addWidget(discover_);
     controls->addWidget(cancel_);
-    layout->addLayout(controls);
+    filterCardLayout->addLayout(controls);
+    layout->addWidget(filterCard);
 
     auto *split = new QSplitter(Qt::Vertical);
     model_ = new QStandardItemModel(this);
@@ -188,8 +197,10 @@ ResourcePage::ResourcePage(const SchoolPackage &school, ResourceService &resourc
     layout->addWidget(split, 1);
 
     auto *actions = new QHBoxLayout;
+    actions->setSpacing(8);
     open_ = new QPushButton("打开资源");
     open_->setObjectName("openResourceButton");
+    open_->setProperty("brandRole", "primary");
     favorite_ = new QPushButton("收藏");
     favorite_->setObjectName("favoriteResourceButton");
     actions->addWidget(open_);
@@ -198,6 +209,7 @@ ResourcePage::ResourcePage(const SchoolPackage &school, ResourceService &resourc
     layout->addLayout(actions);
     status_ = new QLabel("已缓存的资源可直接查看；后台发现期间仍可筛选和收藏。");
     status_->setObjectName("resourceStatus");
+    status_->setProperty("brandRole", "muted");
     status_->setTextFormat(Qt::PlainText);
     status_->setWordWrap(true);
     layout->addWidget(status_);
@@ -265,6 +277,53 @@ void ResourcePage::activation() {
             QTimer::singleShot(0, this, [this] { discover(); });
     } catch (const std::exception &error) {
         status_->setText("资源缓存读取失败：" + QString::fromUtf8(error.what()));
+    }
+}
+
+bool ResourcePage::showResource(const QString &id) {
+    const std::string targetId = id.toStdString();
+    if (targetId.empty())
+        return false;
+    const auto selectRow = [this, &targetId] {
+        for (std::size_t row = 0; row < views_.size(); ++row) {
+            if (views_[row].id == targetId) {
+                table_->selectRow(static_cast<int>(row));
+                table_->scrollTo(model_->index(static_cast<int>(row), 0));
+                updateSelection();
+                return true;
+            }
+        }
+        return false;
+    };
+    if (selectRow())
+        return true;
+
+    // Resource may exist in the school cache but be hidden by active filters.
+    try {
+        bool exists = false;
+        for (const auto &resource : resources_.list()) {
+            if (resource.id == targetId) {
+                exists = true;
+                break;
+            }
+        }
+        if (!exists)
+            return false;
+        {
+            const QSignalBlocker b1(category_);
+            const QSignalBlocker b2(stage_);
+            const QSignalBlocker b3(search_);
+            const QSignalBlocker b4(favorites_);
+            category_->setCurrentIndex(0);
+            stage_->setCurrentIndex(0);
+            search_->clear();
+            favorites_->setChecked(false);
+        }
+        reload();
+        return selectRow();
+    } catch (const std::exception &error) {
+        status_->setText("无法定位资源：" + QString::fromUtf8(error.what()));
+        return false;
     }
 }
 

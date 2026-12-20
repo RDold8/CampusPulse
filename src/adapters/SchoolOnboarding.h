@@ -1,5 +1,6 @@
 #pragma once
 #include "adapters/HtmlAdapter.h"
+#include "adapters/OnboardingReport.h"
 #include <QObject>
 #include <QJsonArray>
 #include <QJsonObject>
@@ -15,9 +16,12 @@ class SchoolOnboarding final : public QObject {
     Q_OBJECT
   public:
     static constexpr int AlgorithmVersion = 9;
+    struct Resume { QString reportFile; };
     SchoolOnboarding(const QString &seedFile, const QString &outputDirectory,
                      QObject *parent = nullptr, int intervalMs = 3000,
                      QStringList supplementalEntries = {});
+    SchoolOnboarding(const QString &configFile, const QString &outputDirectory,
+                     Resume resume, QObject *parent = nullptr, int intervalMs = 3000);
     void start();
     const std::vector<Notice> &verifiedNotices() const { return verifiedNotices_; }
     static bool withinUniversity(const QUrl &url, const QString &officialRoot);
@@ -29,6 +33,9 @@ class SchoolOnboarding final : public QObject {
 
   private:
     friend class ::OnboardingTests;
+    enum class Mode { Discover, Resume };
+    SchoolOnboarding(const QString &configFile, const QString &outputDirectory,
+                     QObject *parent, int intervalMs, QStringList supplementalEntries, Mode mode);
     struct Page {
         QUrl url;
         QString label;
@@ -40,6 +47,7 @@ class SchoolOnboarding final : public QObject {
         QUrl origin;
         int priority = 0;
         QStringList redirectHosts;
+        QUrl listEntryUrl;
     };
     QJsonObject seed_;
     SchoolPackage school_;
@@ -57,6 +65,11 @@ class SchoolOnboarding final : public QObject {
     bool frontierTruncated_ = false;
     int interval_, fetched_ = 0, ready_ = 0, rows_ = 0;
     bool started_ = false;
+    bool resume_ = false;
+    QJsonObject previousReport_;
+    QJsonArray carriedFrontier_;
+    QSet<QString> preservedSources_;
+    void prepareResume(const OnboardingReport &report);
     void enqueue(QUrl url, QString label, int depth, bool candidate);
     void pushPage(Page page);
     void defer(const Page &page, const QString &reason);

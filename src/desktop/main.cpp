@@ -490,9 +490,7 @@ int main(int argc, char **argv) {
                 });
                 identity->start();
             });
-            QObject::connect(
-                &current.window, &MainWindow::universitySelected, &app,
-                [&](const QString &configFile) {
+            const auto beginOnboarding = [&](const QString &configFile, const QString &resumeFile) {
                     if (onboardingBusy)
                         return;
                     if (session->network.busy() || session->resourceDiscovery.busy()) {
@@ -504,10 +502,10 @@ int main(int argc, char **argv) {
                     onboardingBusy = true;
                     session->window.findChild<UniversityPage *>("universityPage")->setBusy(true);
                     // Lock the originating page before queuing its replacement.
-                    QTimer::singleShot(0, &app, [&, configFile] {
+                    QTimer::singleShot(0, &app, [&, configFile, resumeFile] {
                         try {
                             const auto school = SchoolPackage::load(configFile);
-                            if (school.discoveryEntries.empty()) {
+                            if (resumeFile.isEmpty() && school.discoveryEntries.empty()) {
                                 switchSchool(configFile);
                                 onboardingBusy = false;
                                 return;
@@ -522,7 +520,7 @@ int main(int argc, char **argv) {
                                         .value("onboarding_version")
                                         .toInt() == SchoolOnboarding::AlgorithmVersion;
                             cachedFile.close();
-                            if (currentCache) {
+                            if (resumeFile.isEmpty() && currentCache) {
                                 std::optional<SchoolPackage> cached;
                                 try {
                                     cached = SchoolPackage::load(cachedConfig);
@@ -546,7 +544,10 @@ int main(int argc, char **argv) {
                             }
                             auto *page =
                                 session->window.findChild<UniversityPage *>("universityPage");
-                            auto *scan = new SchoolOnboarding(configFile, onboardingFolder, &app);
+                            auto *scan = resumeFile.isEmpty()
+                                ? new SchoolOnboarding(configFile, onboardingFolder, &app)
+                                : new SchoolOnboarding(configFile, onboardingFolder,
+                                                       SchoolOnboarding::Resume{resumeFile}, &app);
                             onboardingBusy = true;
                             page->setBusy(true);
                             QObject::connect(scan, &SchoolOnboarding::progress, page,
@@ -591,7 +592,20 @@ int main(int argc, char **argv) {
                                                  QString::fromUtf8(e.what()));
                         }
                     });
-                });
+                };
+            QObject::connect(&current.window, &MainWindow::universitySelected, &app,
+                             [beginOnboarding](const QString &config) { beginOnboarding(config, {}); });
+            auto *page = current.window.findChild<UniversityPage *>("universityPage");
+            const auto reportPath = QDir(onboardingFolder).filePath(current.school.id + "/report.json");
+            if (QFile::exists(reportPath)) {
+                const auto report = OnboardingReport::read(reportPath, current.school.id,
+                    current.school.officialHomepage, SchoolOnboarding::AlgorithmVersion);
+                page->setOnboardingReport(report);
+                QObject::connect(page, &UniversityPage::resumeDiscoveryRequested, page,
+                                 [beginOnboarding, config = current.school.configFile, reportPath] {
+                                     beginOnboarding(config, reportPath);
+                                 });
+            }
         };
         attachSelection(*session);
         QObject::connect(&reminderPopup, &ReminderPopup::taskRequested, &app,

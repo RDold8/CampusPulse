@@ -1,0 +1,62 @@
+{
+  "schema_version": "0.1-draft",
+  "status": "draft",
+  "categories": [
+    "exam",
+    "competition",
+    "scholarship",
+    "campus_activity",
+    "academic_affairs",
+    "career"
+  ],
+  "fetch_defaults": {
+    "interval_minutes": 60,
+    "jitter_seconds": 300,
+    "per_host_concurrency": 1,
+    "min_request_interval_seconds": 3,
+    "respect_source_policy": true,
+    "conditional_requests": true
+  },
+  "school": {
+    "key": "cn-njupt",
+    "name": "南京邮电大学",
+    "aliases": [
+      "NJUPT"
+    ],
+    "country": "CN",
+    "province": "江苏省",
+    "city": "南京市",
+    "timezone": "Asia/Shanghai",
+    "official_homepage": "https://www.njupt.edu.cn/"
+  },
+  "sources": [
+    {
+      "key": "njupt-public",
+      "name": "教务处通知",
+      "discovery_url": "https://jwc.njupt.edu.cn/",
+      "entry_url": "https://jwc.njupt.edu.cn/1594/list.htm",
+      "allowed_hosts": [
+        "jwc.njupt.edu.cn"
+      ],
+      "adapter": "html_list_detail",
+      "enabled": true,
+      "validation_state": "adapter_verified",
+      "category_hints": [
+        "academic_affairs"
+      ],
+      "extraction": {
+        "query_language": "css",
+        "item_selector": "li.news",
+        "title_selector": "a[href]",
+        "date_selector": ".news_meta",
+        "body_selector": ".wp_articlecontent",
+        "attachment_selector": "a[href*=\"download.jsp\"]"
+      },
+      "pending": [
+        "历史翻页",
+        "其他院系入口"
+      ]
+    }
+  ],
+  "reviewed_at": "2026-12-20"
+}

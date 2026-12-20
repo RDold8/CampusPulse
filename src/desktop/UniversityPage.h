@@ -1,4 +1,5 @@
 #pragma once
+#include "adapters/OnboardingReport.h"
 #include <QWidget>
 
 class QLineEdit;
@@ -18,10 +19,13 @@ class UniversityPage final : public QWidget {
     void setBusy(bool busy);
     void setRefreshing(bool refreshing);
     void setFeedback(const QString &message);
+    void setOnboardingReport(const OnboardingReport &report);
+    void clearOnboardingReport();
 
   signals:
     void universitySelected(QString configFile);
     void homepageDiscoveryRequested(QString homepage);
+    void resumeDiscoveryRequested();
 
   private:
     const UniversityRegistry &registry_;
@@ -30,9 +34,17 @@ class UniversityPage final : public QWidget {
     QLabel *feedback_;
     QListWidget *directory_;
     QProgressBar *progress_;
+    QWidget *onboardingCard_ = nullptr;
+    QLabel *onboardingBadge_ = nullptr;
+    QLabel *onboardingSummary_ = nullptr;
+    QLabel *onboardingDetails_ = nullptr;
+    QPushButton *resumeButton_ = nullptr;
     bool busy_ = false;
     bool onboardingBusy_ = false;
     bool refreshing_ = false;
+    bool canResume_ = false;
+    bool hasCustomFeedback_ = false;
+    QString lastFeedback_;
     void applyBusy();
     void loadUniversity();
 };

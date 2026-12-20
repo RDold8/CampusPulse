@@ -82,6 +82,10 @@ bool isLoginPage(const QByteArray &bytes, const QString &title, const QUrl &url)
 } // namespace
 SchoolOnboarding::SchoolOnboarding(const QString &seedFile, const QString &outputDirectory,
                                    QObject *parent, int intervalMs, QStringList supplementalEntries)
+    : SchoolOnboarding(seedFile, outputDirectory, parent, intervalMs,
+                       std::move(supplementalEntries), Mode::Discover) {}
+SchoolOnboarding::SchoolOnboarding(const QString &seedFile, const QString &outputDirectory,
+                                   QObject *parent, int intervalMs, QStringList supplementalEntries, Mode mode)
     : QObject(parent), school_(SchoolPackage::load(seedFile)),
       directory_(QDir(outputDirectory).filePath(school_.id)),
       supplementalEntries_(std::move(supplementalEntries)), interval_(intervalMs) {
@@ -89,15 +93,58 @@ SchoolOnboarding::SchoolOnboarding(const QString &seedFile, const QString &outpu
     if (!file.open(QIODevice::ReadOnly))
         throw std::runtime_error("无法读取高校身份包");
     seed_ = QJsonDocument::fromJson(file.readAll()).object();
-    if (!supplementalEntries_.empty())
+    resume_ = mode == Mode::Resume;
+    if (!supplementalEntries_.empty() || resume_)
         sources_ = seed_.value("sources").toArray();
     root_ = QUrl(seed_.value("school").toObject().value("official_homepage").toString())
                 .host()
                 .toLower();
     if (root_.startsWith("www."))
         root_.remove(0, 4);
-    if (school_.discoveryEntries.empty() || root_.isEmpty() || interval_ < 0)
+    if ((!resume_ && school_.discoveryEntries.empty()) || root_.isEmpty() || interval_ < 0)
         throw std::runtime_error("高校身份包未启用自动接入");
+}
+SchoolOnboarding::SchoolOnboarding(const QString &configFile, const QString &outputDirectory,
+                                   Resume resume, QObject *parent, int intervalMs)
+    : SchoolOnboarding(configFile, outputDirectory, parent, intervalMs, {}, Mode::Resume) {
+    if (seed_.contains("onboarding_version") &&
+        seed_.value("onboarding_version").toDouble(-1) != AlgorithmVersion)
+        throw std::runtime_error("configuration_onboarding_version_mismatch");
+    const auto report = OnboardingReport::read(resume.reportFile, school_.id,
+                                               school_.officialHomepage, AlgorithmVersion);
+    if (!report.canResume())
+        throw std::runtime_error(report.reason.toStdString());
+    prepareResume(report);
+}
+void SchoolOnboarding::prepareResume(const OnboardingReport &report) {
+    previousReport_ = report.evidence;
+    const auto savedLimit = seed_.value("onboarding_request_limit");
+    if (!savedLimit.isUndefined() && (!savedLimit.isDouble() || savedLimit.toInt(-1) < 1 ||
+        savedLimit.toInt(-1) > 48 || savedLimit.toDouble() != savedLimit.toInt(-1)))
+        throw std::runtime_error("configuration_invalid_request_limit");
+    const int configuredLimit = savedLimit.isUndefined() ? school_.discoveryLimit : savedLimit.toInt();
+    school_.discoveryLimit = std::min(report.requestLimit, configuredLimit);
+    frontierTruncated_ = report.frontierTruncated;
+    failures_ = report.failures;
+    samples_ = previousReport_.value("samples").toArray();
+    for (const auto &entry : sources_) {
+        const auto source = entry.toObject();
+        if (source.value("enabled").toBool() && source.value("extraction").isObject())
+            preservedSources_.insert(source.value("key").toString());
+    }
+    // Preserve original depth and reason as historical evidence. Entries that
+    // cannot be admitted keep their complete original record in the frontier.
+    for (const auto &entry : report.entries) {
+        const auto target = entry.kind == "detail_validation" ? entry.listEntryUrl : entry.url;
+        if (entry.depth > 3 || HtmlAdapter::isArticleUrl(target) || ResourceClassifier::isDownload(target)) {
+            carriedFrontier_.append(entry.evidence);
+            continue;
+        }
+        // Never restore counts or enable a source using a serialized source_key.
+        // A body continuation becomes a fresh list parse and bounded body check.
+        enqueue(target, entry.kind == "detail_validation" ? QString("通知公告") : entry.label,
+                entry.depth, entry.kind == "detail_validation" || entry.candidate);
+    }
 }
 bool SchoolOnboarding::withinUniversity(const QUrl &url, const QString &root) {
     return PublicUniversityNetwork::withinUniversity(url, root);
@@ -159,6 +206,7 @@ QJsonObject SchoolOnboarding::frontierEntry(const Page &page, const QString &rea
     return {{"url", page.url.toString(QUrl::FullyEncoded)}, {"label", page.label.left(160)},
             {"depth", page.depth}, {"candidate", page.candidate}, {"priority", page.priority},
             {"kind", page.detail ? "detail_validation" : "navigation"},
+            {"list_entry_url", page.listEntryUrl.toString(QUrl::FullyEncoded)},
             {"source_key", page.sourceKey}, {"reason", reason}};
 }
 void SchoolOnboarding::defer(const Page &page, const QString &reason) {
@@ -242,7 +290,9 @@ void SchoolOnboarding::start() {
         emit failed("无法创建自动接入目录");
         return;
     }
-    if (supplementalEntries_.empty()) {
+    if (resume_) {
+        // prepareResume admitted only this report's remaining work, once.
+    } else if (supplementalEntries_.empty()) {
         for (const auto &entry : school_.discoveryEntries)
             enqueue(QUrl(entry), "官方入口", 0, true);
     } else {
@@ -327,6 +377,7 @@ void SchoolOnboarding::consume(const Page &page, const QByteArray &bytes, const 
     };
     const auto markFailure = [&](const QString &reason, bool requiresLogin = false) {
         failure["error"] = reason;
+        failure["login_required"] = requiresLogin;
         failures_.append(failure);
         if (page.detail && counts_.value(page.sourceKey) >= 3 &&
             !bodyCandidates_[page.sourceKey].empty()) {
@@ -342,6 +393,11 @@ void SchoolOnboarding::consume(const Page &page, const QByteArray &bytes, const 
             emit progress("首条正文未通过，检查同一公开列表的下一条；最多验证3条。");
             return;
         }
+        if (resume_) {
+            auto retry = frontierEntry(page, "retry_required");
+            retry["failure_reason"] = reason;
+            carriedFrontier_.append(retry);
+        }
         if (listCandidate && page.sourceKey.isEmpty()) {
             const auto original = page.origin.isEmpty() ? page.url : page.origin;
             const auto id = sourceKeyForUrl(original);
@@ -351,6 +407,7 @@ void SchoolOnboarding::consume(const Page &page, const QByteArray &bytes, const 
                 if (value.value("key").toString() != id)
                     continue;
                 exists = true;
+                if (preservedSources_.contains(id)) continue;
                 if (requiresLogin) {
                     addLoginAccess(value, original);
                     value["pending"] = QJsonArray{reason};
@@ -378,6 +435,7 @@ void SchoolOnboarding::consume(const Page &page, const QByteArray &bytes, const 
             for (int i = 0; i < sources_.size(); ++i) {
                 auto value = sources_[i].toObject();
                 if (value.value("key").toString() == page.sourceKey) {
+                    if (preservedSources_.contains(page.sourceKey)) continue;
                     value["pending"] = QJsonArray{"正文校验失败：" + reason};
                     value["enabled"] = false;
                     // A restricted article does not prove that its public
@@ -396,13 +454,16 @@ void SchoolOnboarding::consume(const Page &page, const QByteArray &bytes, const 
         if (bytes.size() > 5 * 1024 * 1024)
             throw std::runtime_error("页面超过5MB");
         const auto id = sourceKeyForUrl(page.origin.isEmpty() ? page.url : page.origin);
-        const auto samplePath = "samples/" + id + ".html";
+        const auto digest = QString::fromLatin1(
+            QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex());
+        // Resume must not replace earlier list/body snapshots with a failed or
+        // restricted response. Keep the earlier report's paths and hashes valid.
+        const auto samplePath = "samples/" + id + (resume_ ? "-" + digest : QString{}) + ".html";
         writeArtifact(directory_ + "/" + samplePath, bytes);
         samples_.append(QJsonObject{
             {"url", page.url.toString()},
             {"file", samplePath},
-            {"sha256", QString::fromLatin1(
-                           QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex())},
+            {"sha256", digest},
             {"captured_at", QDateTime::currentDateTimeUtc().toString(Qt::ISODate)},
             {"bytes", bytes.size()}});
         const auto pageTitle = parser_.pageTitle(bytes);
@@ -433,6 +494,7 @@ void SchoolOnboarding::consume(const Page &page, const QByteArray &bytes, const 
                 auto value = sources_[i].toObject();
                 if (value.value("key").toString() != page.sourceKey)
                     continue;
+                if (preservedSources_.contains(page.sourceKey)) continue;
                 auto hosts = value.value("allowed_hosts").toArray();
                 for (const auto &host : source.allowedHosts)
                     if (!hosts.contains(host))
@@ -506,6 +568,7 @@ void SchoolOnboarding::consume(const Page &page, const QByteArray &bytes, const 
                 detailPage.detail = checks.front();
                 detailPage.sourceKey = id;
                 detailPage.origin = detailPage.url;
+                detailPage.listEntryUrl = page.url;
                 detailPage.priority = 4;
                 pushPage(std::move(detailPage));
                 emit progress(QString("已识别 %1：%2条通知；日期不明保留待核实")
@@ -592,17 +655,44 @@ void SchoolOnboarding::finish() {
             pendingFrontier.append(frontierEntry(page, budgetExhausted ? "request_budget" : "pending"));
         for (const auto &entry : deferredFrontier_)
             pendingFrontier.append(entry);
-        QJsonArray verifiedDetails;
+        for (const auto &entry : carriedFrontier_)
+            if (!pendingFrontier.contains(entry)) pendingFrontier.append(entry);
+        if (pendingFrontier.size() > 304) {
+            // Same active (48) + deferred (256) ceiling; the previous full
+            // frontier remains in resume_history for inspection, never auto-looped.
+            frontierTruncated_ = true;
+            while (pendingFrontier.size() > 304) pendingFrontier.removeLast();
+        }
+        QJsonArray verifiedDetails = previousReport_.value("verified_details").toArray();
         for (const auto &notice : verifiedNotices_)
             verifiedDetails.append(QJsonObject{{"url", QString::fromStdString(notice.url)},
                 {"source_key", QString::fromStdString(notice.sourceId)},
                 {"published_date", QString::fromStdString(notice.publishedDate)},
                 {"body_sha256", QString::fromLatin1(QCryptographicHash::hash(
                     QByteArray::fromStdString(notice.body), QCryptographicHash::Sha256).toHex())}});
-        const QJsonObject report{{"school_id", school_.id}, {"ready_sources", ready_},
+        int totalReady = 0;
+        for (const auto &source : sources_)
+            if (source.toObject().value("enabled").toBool() &&
+                source.toObject().value("extraction").isObject()) ++totalReady;
+        QJsonArray history = previousReport_.value("resume_history").toArray();
+        if (resume_) {
+            QJsonObject previous;
+            for (const auto &field : {"report_version", "onboarding_version", "finished_at",
+                 "request_limit", "fetched_pages", "budget_exhausted", "discovery_complete",
+                 "pending_frontier", "pending_frontier_truncated"})
+                previous[field] = previousReport_.value(field);
+            history.append(previous);
+        }
+        const QJsonObject report{{"report_version", OnboardingReport::ReportVersion},
+                                 {"onboarding_version", AlgorithmVersion},
+                                 {"official_root", root_},
+                                 {"finished_at", QDateTime::currentDateTimeUtc().toString(Qt::ISODate)},
+                                 {"request_limit", school_.discoveryLimit},
+                                 {"resume_history", history},
+                                 {"school_id", school_.id}, {"ready_sources", totalReady},
                                  {"list_rows", rows_},      {"fetched_pages", fetched_},
                                  {"model_calls", 0},        {"samples", samples_},
-                                 {"failures", failures_},   {"passed", ready_ > 0},
+                                 {"failures", failures_},   {"passed", totalReady > 0},
                                  {"budget_exhausted", budgetExhausted},
                                  {"discovery_complete", pendingFrontier.empty() && !frontierTruncated_},
                                  {"pending_frontier", pendingFrontier},
@@ -619,6 +709,7 @@ void SchoolOnboarding::finish() {
         }
         seed_.remove("auto_discovery");
         seed_["onboarding_version"] = AlgorithmVersion;
+        seed_["onboarding_request_limit"] = school_.discoveryLimit;
         seed_["sources"] = sources_;
         if (seed_.value("school").toObject().value("identity_provenance").toString() !=
             "automatic_homepage")

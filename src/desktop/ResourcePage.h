@@ -24,6 +24,7 @@ class ResourcePage final : public QWidget {
     // Called when this tab is selected. A cache is visible before discovery begins.
     void activation();
     void reload();
+    bool showResource(const QString &id);
 
   private:
     SchoolPackage school_;

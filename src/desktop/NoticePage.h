@@ -50,6 +50,7 @@ class NoticePage final : public QWidget {
     QTextBrowser *body_;
     QTextBrowser *attachments_;
     QLabel *title_;
+    QLabel *detailMeta_ = nullptr;
     QLabel *count_;
     QLabel *status_;
     QPushButton *refresh_;

@@ -31,13 +31,9 @@ class TaskCard final : public QFrame {
     std::function<void()> select, edit;
     explicit TaskCard(QWidget *parent = nullptr) : QFrame(parent) {
         setObjectName("taskCard");
+        setProperty("brandRole", "card");
         setFocusPolicy(Qt::StrongFocus);
         setFrameShape(QFrame::StyledPanel);
-        setStyleSheet(
-            "QFrame#taskCard { background: palette(base); border: 1px solid palette(mid); "
-            "border-radius: 9px; }"
-            "QFrame#taskCard[taskSelected=true] { border: 2px solid palette(link); }"
-            "QFrame#taskCard:focus { border: 2px solid palette(link); }");
     }
   protected:
     void mousePressEvent(QMouseEvent *event) override {
@@ -112,18 +108,23 @@ TaskPage::TaskPage(const SchoolPackage &school, TaskService &service,
     auto *layout = new QVBoxLayout(this);
     layout->setContentsMargins(24, 20, 24, 16);
     layout->setSpacing(14);
+    auto *headerRow = new QHBoxLayout;
+    headerRow->setSpacing(10);
     auto *heading = new QLabel("我的提醒");
     heading->setObjectName("heading");
-    layout->addWidget(heading);
+    headerRow->addWidget(heading);
+    headerRow->addStretch();
+    auto *create = new QPushButton("新建提醒");
+    create->setObjectName("newManualReminderButton");
+    create->setProperty("brandRole", "primary");
+    headerRow->addWidget(create);
+    layout->addLayout(headerRow);
     auto *scope = new QLabel(
         school.name +
         " · 新建提醒或从通知加入，设置时间后到点提醒。软件运行时提醒，可在托盘后台运行。");
     scope->setObjectName("scope");
     scope->setWordWrap(true);
     layout->addWidget(scope);
-    auto *create = new QPushButton("新建提醒");
-    create->setObjectName("newManualReminderButton");
-    layout->addWidget(create, 0, Qt::AlignLeft);
     connect(create, &QPushButton::clicked, this, [this] { createManual(); });
     auto *filters = new QHBoxLayout;
     search_ = new QLineEdit;

@@ -1,0 +1,62 @@
+{
+  "schema_version": "0.1-draft",
+  "status": "draft",
+  "categories": [
+    "exam",
+    "competition",
+    "scholarship",
+    "campus_activity",
+    "academic_affairs",
+    "career"
+  ],
+  "fetch_defaults": {
+    "interval_minutes": 60,
+    "jitter_seconds": 300,
+    "per_host_concurrency": 1,
+    "min_request_interval_seconds": 3,
+    "respect_source_policy": true,
+    "conditional_requests": true
+  },
+  "school": {
+    "key": "cn-sjtu",
+    "name": "上海交通大学",
+    "aliases": [
+      "SJTU"
+    ],
+    "country": "CN",
+    "province": "上海市",
+    "city": "上海市",
+    "timezone": "Asia/Shanghai",
+    "official_homepage": "https://www.sjtu.edu.cn/"
+  },
+  "sources": [
+    {
+      "key": "sjtu-academic",
+      "name": "教务处通知",
+      "discovery_url": "https://jwc.sjtu.edu.cn/",
+      "entry_url": "https://jwc.sjtu.edu.cn/",
+      "allowed_hosts": [
+        "jwc.sjtu.edu.cn"
+      ],
+      "adapter": "html_list_detail",
+      "enabled": true,
+      "validation_state": "adapter_verified",
+      "category_hints": [
+        "academic_affairs"
+      ],
+      "extraction": {
+        "query_language": "css",
+        "item_selector": ".bottom-ul li",
+        "title_selector": ".bottom-ul-tt a[href]",
+        "date_selector": ".bottom-date",
+        "body_selector": "#vsb_content, .v_news_content",
+        "attachment_selector": "a[href*=\"download.jsp\"]"
+      },
+      "pending": [
+        "历史翻页",
+        "其他院系入口"
+      ]
+    }
+  ],
+  "reviewed_at": "2026-12-20"
+}

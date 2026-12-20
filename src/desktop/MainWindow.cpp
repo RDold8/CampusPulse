@@ -21,9 +21,12 @@
 #include <QSettings>
 #include <QCloseEvent>
 #include <QPushButton>
-#include <QToolButton>
-#include <QMenu>
-#include <QAction>
+#include "desktop/NavigationSidebar.h"
+#include "desktop/LocalSearchDialog.h"
+#include "application/LocalSearchService.h"
+#include <QDesktopServices>
+#include "desktop/GlobalTopBar.h"
+#include <QResizeEvent>
 #include <QVBoxLayout>
 #include <QHBoxLayout>
 
@@ -181,65 +184,67 @@ MainWindow::MainWindow(const SchoolPackage &school, NoticeService &notices, Sour
         connect(resourceDiscovery, &ResourceDiscovery::failed, universities,
                 [updateUniversityBusy](const QString &) { updateUniversityBusy(); });
     }
-    // Preserve page indices and all existing routes. The compact navigation replaces
-    // the long tab strip; secondary tools remain available from a keyboard menu.
     pages->tabBar()->hide();
     auto *shell = new QWidget;
     shell->setObjectName("mainShell");
-    auto *shellLayout = new QVBoxLayout(shell);
+    auto *shellLayout = new QHBoxLayout(shell);
     shellLayout->setContentsMargins(0, 0, 0, 0);
     shellLayout->setSpacing(0);
-    auto *navigation = new QWidget;
-    navigation->setObjectName("primaryNavigation");
-    auto *navigationLayout = new QHBoxLayout(navigation);
-    navigationLayout->setContentsMargins(12, 10, 12, 10);
-    navigationLayout->setSpacing(6);
-    const auto addNavigation = [pages, navigationLayout](const char *name, const QString &text,
-                                                        QWidget *target) {
-        auto *button = new QPushButton(text);
-        button->setObjectName(QString::fromLatin1(name));
-        button->setProperty("brandRole", "navigation");
-        button->setCheckable(true);
-        button->setEnabled(target != nullptr);
-        if (!target) button->setToolTip("学校资源服务尚未启用");
-        navigationLayout->addWidget(button);
-        QObject::connect(button, &QPushButton::clicked, pages, [pages, target] {
-            if (target) pages->setCurrentWidget(target);
-        });
-        const auto update = [pages, button, target] {
-            button->setChecked(target && pages->currentWidget() == target);
-        };
-        QObject::connect(pages, &QTabWidget::currentChanged, button, [update](int) { update(); });
-        update();
-    };
-    addNavigation("navigateOverviewButton", "概览", overview_);
-    addNavigation("navigateNoticesButton", "通知", notices_);
-    addNavigation("navigateResourcesButton", "学校资源", resources_);
-    addNavigation("navigateTasksButton", "提醒", tasks_);
-    navigationLayout->addStretch();
-    auto *more = new QToolButton;
-    more->setObjectName("secondaryNavigationButton");
-    more->setText("更多");
-    more->setAccessibleName("更多功能：切换大学、来源、订阅、AI补充与日历");
-    more->setPopupMode(QToolButton::InstantPopup);
-    auto *menu = new QMenu(more);
-    const auto addSecondary = [pages, menu](const char *name, const QString &text, QWidget *target) {
-        auto *action = menu->addAction(text);
-        action->setObjectName(QString::fromLatin1(name));
-        QObject::connect(action, &QAction::triggered, pages, [pages, target] { pages->setCurrentWidget(target); });
-    };
-    addSecondary("navigateUniversityAction", "切换大学", universities);
-    addSecondary("navigateSourcesAction", "来源与更新状态", sourcePage);
-    addSecondary("navigateSubscriptionsAction", "我的订阅", subscriptionPage);
-    addSecondary("navigateAiAction", "AI 补充", ai);
-    addSecondary("navigateCalendarAction", "日历与导出", calendar_);
-    more->setMenu(menu);
-    navigationLayout->addWidget(more);
-    shellLayout->addWidget(navigation);
-    shellLayout->addWidget(pages, 1);
+    const NavigationTargets targets{overview_, notices_, tasks_, calendar_, resources_,
+                                    subscriptionPage, sourcePage, universities, ai};
+    sidebar_ = new NavigationSidebar(*pages, targets);
+    sidebar_->adaptToWindowWidth(width());
+    shellLayout->addWidget(sidebar_);
+    auto *content = new QVBoxLayout;
+    content->setSpacing(0);
+    auto *bar = new GlobalTopBar(school);
+    // Let the command bar switch to compact labels before its wide size hint constrains the window.
+    bar->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+    content->addWidget(bar);
+    content->addWidget(pages, 1);
+    shellLayout->addLayout(content, 1);
+    connect(bar, &GlobalTopBar::universityRequested, pages,
+            [pages, universities] { pages->setCurrentWidget(universities); });
+    connect(bar, &GlobalTopBar::newReminderRequested, overview_, &OverviewPage::newReminderRequested);
+    connect(bar, &GlobalTopBar::refreshRequested, notices_, [pages, this] {
+        pages->setCurrentWidget(notices_);
+        notices_->findChild<QPushButton *>("primary")->click();
+    });
+    bar->setRefreshing(coordinator.busy());
+    connect(&coordinator, &RefreshCoordinator::started, bar, [bar] { bar->setRefreshing(true); });
+    connect(&coordinator, &RefreshCoordinator::finished, bar, [bar](int, int) { bar->setRefreshing(false); });
+    auto service = std::make_shared<LocalSearchService>(notices, resources, school.id.toStdString());
+    auto *search = new LocalSearchDialog(school.id, school.name, service.get(), this);
+    connect(bar, &GlobalTopBar::searchRequested, search, [search, service](const QString &query) {
+        search->invalidateCache();
+        search->openWithQuery(query);
+    });
+    connect(search, &LocalSearchDialog::noticeRequested, this, [this, pages](const QString &id) {
+        if (notices_->showNotice(id))
+            pages->setCurrentWidget(notices_);
+        else
+            statusBar()->showMessage("未找到对应通知，请重新搜索", 5000);
+    });
+    connect(search, &LocalSearchDialog::resourceRequested, this, [this, pages](const QString &id) {
+        if (resources_ && resources_->showResource(id))
+            pages->setCurrentWidget(resources_);
+        else
+            statusBar()->showMessage("未找到对应资源，请重新搜索", 5000);
+    });
+    connect(search, &LocalSearchDialog::openUrlRequested, this, [this](const QUrl &url) {
+        if (!url.isValid() || url.host().isEmpty() || !url.userInfo().isEmpty() ||
+            (url.scheme() != "https" && url.scheme() != "http") || !QDesktopServices::openUrl(url))
+            statusBar()->showMessage("无法打开原文，请核对来源地址", 5000);
+    });
     setCentralWidget(shell);
     BrandTheme::applyWindow(*this);
 }
+void MainWindow::resizeEvent(QResizeEvent *event) {
+    QMainWindow::resizeEvent(event);
+    if (sidebar_)
+        sidebar_->adaptToWindowWidth(event->size().width());
+}
+
 void MainWindow::reload() {
     overview_->reload();
     notices_->reload();

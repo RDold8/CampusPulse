@@ -21,8 +21,43 @@
 #include <map>
 #include <QDate>
 #include "domain/Theme.h"
+#include "desktop/BrandTheme.h"
+#include <QStyledItemDelegate>
+#include <QPainter>
 
 namespace campus {
+namespace {
+// Semantic highlight delegate for notice topic column (reuses BrandTheme tokens for light/dark).
+class NoticeTopicDelegate final : public QStyledItemDelegate {
+  public:
+    using QStyledItemDelegate::QStyledItemDelegate;
+    void paint(QPainter *painter, const QStyleOptionViewItem &option,
+               const QModelIndex &index) const override {
+        QStyleOptionViewItem opt(option);
+        initStyleOption(&opt, index);
+        if (index.column() == 2 && !(opt.state & QStyle::State_Selected)) {
+            const QString text = index.data(Qt::DisplayRole).toString();
+            if (text.contains("缴费") || text.contains("重修")) {
+                opt.palette.setColor(QPalette::Text,
+                                     BrandTheme::statusColor(BrandTheme::StatusTone::Error));
+                opt.font.setBold(true);
+            } else if (text.contains("补考")) {
+                opt.palette.setColor(QPalette::Text,
+                                     BrandTheme::statusColor(BrandTheme::StatusTone::Warning));
+                opt.font.setBold(true);
+            } else if (text.contains("奖") || text.contains("助学") || text.contains("竞赛")) {
+                opt.palette.setColor(QPalette::Text,
+                                     BrandTheme::statusColor(BrandTheme::StatusTone::Success));
+            }
+        } else if (index.column() == 1 && !(opt.state & QStyle::State_Selected)) {
+            const QString title = index.data(Qt::DisplayRole).toString();
+            if (title.contains("重修") || title.contains("补考") || title.contains("缴费"))
+                opt.font.setBold(true);
+        }
+        QStyledItemDelegate::paint(painter, opt, index);
+    }
+};
+} // namespace
 NoticePage::NoticePage(const SchoolPackage &school, NoticeService &service,
                        RefreshCoordinator &coordinator, QWidget *parent)
     : QWidget(parent), service_(service), coordinator_(coordinator), model_(this), filter_(this) {
@@ -42,25 +77,39 @@ NoticePage::NoticePage(const SchoolPackage &school, NoticeService &service,
     auto *layout = new QVBoxLayout(content);
     layout->setContentsMargins(24, 20, 24, 16);
     layout->setSpacing(14);
-    auto *heading = new QLabel("CampusPulse");
+    auto *headingRow = new QHBoxLayout;
+    headingRow->setSpacing(10);
+    auto *heading = new QLabel("校园通知");
     heading->setObjectName("heading");
-    auto *subtitle = new QLabel(school.name + " · 校园通知与办理事项");
+    headingRow->addWidget(heading);
+    auto *subtitle = new QLabel(school.name + " · 公开通知与办理事项");
     subtitle->setObjectName("subtitle");
     subtitle->setTextFormat(Qt::PlainText);
     subtitle->setWordWrap(true);
-    layout->addWidget(heading);
-    layout->addWidget(subtitle);
+    headingRow->addWidget(subtitle, 1);
+    layout->addLayout(headingRow);
+
     QStringList sourceNames;
     for (const auto &source : school.sources)
         sourceNames << source.name;
-    auto *scope = new QLabel((sourceNames.isEmpty() ? QString("当前学校尚无已接入来源。")
-                                                    : "已接入：" + sourceNames.join("、") + "。") +
-                             "年份按发布日期划分；列表页按各来源配置的页数上限读取。"
-                             "办理期限请查看原文，来源更新和暂停状态可在“来源”页查看。");
+    auto *scope = new QLabel(
+        (sourceNames.isEmpty() ? QString("当前学校尚无已接入来源。")
+                               : QString("已接入 %1 个来源 · ").arg(sourceNames.size())) +
+        "默认按发布日期展示；办理期限请核对原文，更新状态见“来源与接入”。");
     scope->setWordWrap(true);
     scope->setObjectName("scope");
+    if (!sourceNames.isEmpty())
+        scope->setToolTip("已接入来源：" + sourceNames.join("、"));
     layout->addWidget(scope);
+
+    auto *filterCard = new QWidget;
+    filterCard->setObjectName("noticeFilterCard");
+    filterCard->setProperty("brandRole", "card");
+    auto *filterCardLayout = new QVBoxLayout(filterCard);
+    filterCardLayout->setContentsMargins(14, 12, 14, 12);
+    filterCardLayout->setSpacing(10);
     controls_ = new QGridLayout;
+    controls_->setSpacing(8);
     auto *controls = controls_;
     year_ = new QComboBox;
     year_->setObjectName("yearSelector");
@@ -91,8 +140,9 @@ NoticePage::NoticePage(const SchoolPackage &school, NoticeService &service,
     controls->addWidget(reset, 1, 2);
     controls->addWidget(refresh_, 1, 3);
     controls->setColumnStretch(0, 1);
-    layout->addLayout(controls);
+    filterCardLayout->addLayout(controls);
     sourceControls_ = new QBoxLayout(QBoxLayout::LeftToRight);
+    sourceControls_->setSpacing(8);
     auto *sourceControls = sourceControls_;
     auto *sourceChoice = new QComboBox;
     sourceChoice->setObjectName("noticeSourceSelector");
@@ -105,6 +155,7 @@ NoticePage::NoticePage(const SchoolPackage &school, NoticeService &service,
     sourceControls->addWidget(new QLabel("信息来源"));
     sourceControls->addWidget(sourceChoice);
     auto *sourceHelp = new QLabel("跨站汇总 · 来源目录与更新状态见“来源”页");
+    sourceHelp->setProperty("brandRole", "muted");
     sourceHelp->setWordWrap(true);
     sourceControls->addWidget(sourceHelp);
     sourceControls->addStretch();
@@ -113,7 +164,8 @@ NoticePage::NoticePage(const SchoolPackage &school, NoticeService &service,
     sourceControls->addWidget(save);
     connect(save, &QPushButton::clicked, this,
             [this] { emit saveSubscriptionRequested(filter_.query()); });
-    layout->addLayout(sourceControls);
+    filterCardLayout->addLayout(sourceControls);
+    layout->addWidget(filterCard);
     connect(sourceChoice, &QComboBox::currentIndexChanged, this, [this, sourceChoice](int) {
         filter_.setSource(sourceChoice->currentData().toString());
         updateCount();
@@ -153,6 +205,7 @@ NoticePage::NoticePage(const SchoolPackage &school, NoticeService &service,
     auto *splitter = splitter_;
     table_ = new QTableView;
     table_->setObjectName("noticeTable");
+    table_->setItemDelegate(new NoticeTopicDelegate(table_));
     filter_.setSourceModel(&model_);
     table_->setModel(&filter_);
     table_->setSelectionBehavior(QAbstractItemView::SelectRows);
@@ -172,26 +225,40 @@ NoticePage::NoticePage(const SchoolPackage &school, NoticeService &service,
     table_->sortByColumn(0, Qt::DescendingOrder);
     auto *detail = new QWidget;
     auto *dl = new QVBoxLayout(detail);
-    dl->setContentsMargins(18, 8, 0, 0);
-    dl->setSpacing(12);
+    dl->setContentsMargins(14, 0, 0, 0);
+    dl->setSpacing(10);
+    auto *detailHeader = new QWidget;
+    detailHeader->setObjectName("noticeDetailHeader");
+    detailHeader->setProperty("brandRole", "card");
+    auto *headerLayout = new QVBoxLayout(detailHeader);
+    headerLayout->setContentsMargins(14, 12, 14, 12);
+    headerLayout->setSpacing(10);
     title_ = new QLabel("选择一条通知查看详情");
     title_->setTextFormat(Qt::PlainText);
     title_->setWordWrap(true);
     title_->setObjectName("detailTitle");
-    dl->addWidget(title_);
-    openOriginal_ = new QPushButton("在浏览器打开官方原文");
-    openOriginal_->setObjectName("openNoticeOriginalButton");
-    auto *open = openOriginal_;
-    dl->addWidget(open);
+    headerLayout->addWidget(title_);
+    detailMeta_ = new QLabel("点击左侧通知查看发布日期、来源、阶段提示与原文正文。");
+    detailMeta_->setObjectName("noticeDetailMeta");
+    detailMeta_->setProperty("brandRole", "muted");
+    detailMeta_->setTextFormat(Qt::PlainText);
+    detailMeta_->setWordWrap(true);
+    headerLayout->addWidget(detailMeta_);
     detailActions_ = new QBoxLayout(QBoxLayout::LeftToRight);
+    detailActions_->setSpacing(8);
     auto *detailActions = detailActions_;
     addTask_ = new QPushButton("加入我的待办");
     addTask_->setObjectName("addTaskButton");
+    addTask_->setProperty("brandRole", "primary");
+    openOriginal_ = new QPushButton("打开官方原文");
+    openOriginal_->setObjectName("openNoticeOriginalButton");
     refreshOriginal_ = new QPushButton("刷新原文");
     refreshOriginal_->setObjectName("refreshOriginalButton");
     detailActions->addWidget(addTask_);
+    detailActions->addWidget(openOriginal_);
     detailActions->addWidget(refreshOriginal_);
-    dl->addLayout(detailActions);
+    headerLayout->addLayout(detailActions);
+    dl->addWidget(detailHeader);
     connect(addTask_, &QPushButton::clicked, this, [this] {
         if (!selectedId_.isEmpty())
             emit addTaskRequested(selectedId_);
@@ -227,6 +294,7 @@ NoticePage::NoticePage(const SchoolPackage &school, NoticeService &service,
     count_->setWordWrap(true);
     status_ = new QLabel("本地数据就绪；点击更新官网获取最新列表");
     status_->setObjectName("noticeStatus");
+    status_->setProperty("brandRole", "muted");
     status_->setWordWrap(true);
     layout->addWidget(count_);
     layout->addWidget(status_);
@@ -310,7 +378,7 @@ NoticePage::NoticePage(const SchoolPackage &school, NoticeService &service,
                     updateDetailActions();
                 }
             });
-    connect(open, &QPushButton::clicked, this, [this] {
+    connect(openOriginal_, &QPushButton::clicked, this, [this] {
         if (!selected_.url.empty())
             QDesktopServices::openUrl(QUrl(QString::fromStdString(selected_.url)));
     });
@@ -328,9 +396,9 @@ NoticePage::NoticePage(const SchoolPackage &school, NoticeService &service,
     QWidget::setTabOrder(refresh_, sourceChoice);
     QWidget::setTabOrder(sourceChoice, save);
     QWidget::setTabOrder(save, table_);
-    QWidget::setTabOrder(table_, openOriginal_);
-    QWidget::setTabOrder(openOriginal_, addTask_);
-    QWidget::setTabOrder(addTask_, refreshOriginal_);
+    QWidget::setTabOrder(table_, addTask_);
+    QWidget::setTabOrder(addTask_, openOriginal_);
+    QWidget::setTabOrder(openOriginal_, refreshOriginal_);
     QWidget::setTabOrder(refreshOriginal_, body_);
     QWidget::setTabOrder(body_, attachments_);
     updateLayout();
@@ -360,11 +428,17 @@ void NoticePage::updateLayout() {
         widgets[i] = findChild<QWidget *>(QString::fromLatin1(names[i]));
         controls_->removeWidget(widgets[i]);
     }
-    controls_->addWidget(widgets[0], 0, 0, 1, narrow ? 2 : 4);
-    controls_->addWidget(widgets[1], 1, 0);
-    controls_->addWidget(widgets[2], 1, 1);
-    controls_->addWidget(widgets[3], narrow ? 2 : 1, narrow ? 0 : 2);
-    controls_->addWidget(widgets[4], narrow ? 2 : 1, narrow ? 1 : 3);
+    const int pairWidth = widgets[1]->minimumSizeHint().width() + widgets[2]->minimumSizeHint().width();
+    if (narrow && width() < pairWidth + 120) {
+        for (int i = 0; i < 5; ++i)
+            controls_->addWidget(widgets[i], i, 0);
+    } else {
+        controls_->addWidget(widgets[0], 0, 0, 1, narrow ? 2 : 4);
+        controls_->addWidget(widgets[1], 1, 0);
+        controls_->addWidget(widgets[2], 1, 1);
+        controls_->addWidget(widgets[3], narrow ? 2 : 1, narrow ? 0 : 2);
+        controls_->addWidget(widgets[4], narrow ? 2 : 1, narrow ? 1 : 3);
+    }
     sourceControls_->setDirection(narrow ? QBoxLayout::TopToBottom : QBoxLayout::LeftToRight);
     detailActions_->setDirection(narrow ? QBoxLayout::TopToBottom : QBoxLayout::LeftToRight);
     const auto orientation = narrow ? Qt::Vertical : Qt::Horizontal;
@@ -433,6 +507,8 @@ void NoticePage::reload() {
             selected_ = {};
             selectedId_.clear();
             title_->setText("选择一条通知查看详情");
+            if (detailMeta_)
+                detailMeta_->setText("点击左侧通知查看发布日期、来源、阶段提示与原文正文。");
             body_->clear();
             attachments_->clear();
         }
@@ -461,6 +537,8 @@ void NoticePage::selectedChanged() {
         selected_ = {};
         selectedId_.clear();
         title_->setText("选择一条通知查看详情");
+        if (detailMeta_)
+            detailMeta_->setText("点击左侧通知查看发布日期、来源、阶段提示与原文正文。");
         body_->clear();
         attachments_->clear();
         detailPending_ = false;
@@ -491,12 +569,21 @@ void NoticePage::renderDetail(const Notice &n) {
         const auto label = stageLabel(stage);
         stages << QString::fromUtf8(label.data(), static_cast<int>(label.size()));
     }
+    const QString published = n.publishedDate.empty() ? QString("日期未知")
+                                                      : QString::fromStdString(n.publishedDate);
+    if (detailMeta_) {
+        detailMeta_->setText(
+            QString("发布：%1 · 来源：%2 · 主题：%3 · 阶段：%4（标题规则，请核对原文）\n"
+                    "提示：发布日期不是办理截止时间。")
+                .arg(published)
+                .arg(QString::fromStdString(n.sourceName))
+                .arg(tags.isEmpty() ? QString("未分类") : tags.join("、"))
+                .arg(stages.isEmpty() ? QString("待核实") : stages.join("、")));
+    }
     body_->setPlainText(
-        "发布日期：" + QString::fromStdString(n.publishedDate) + "\n来源：" +
-        QString::fromStdString(n.sourceName) + "\n主题提示：" + tags.join("、") + "\n阶段提示：" +
-        stages.join("、") + "（标题规则，请核对原文）" + "\n发布日期不是办理截止时间。\n\n" +
-        (n.body.empty() ? QString("正文尚未缓存。可打开官方原文；未暂停来源将在选中后按需读取。")
-                        : QString::fromStdString(n.body)));
+        n.body.empty()
+            ? QString("正文尚未缓存。可打开官方原文；未暂停来源将在选中后按需读取。")
+            : QString::fromStdString(n.body));
     QString links = "<b>官方附件</b><br>";
     for (const auto &a : n.attachments)
         links += "<p><a href=\"" + QString::fromStdString(a.url).toHtmlEscaped() + "\">" +
